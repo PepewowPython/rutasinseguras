@@ -15,6 +15,8 @@ import SearchResults from './components/SearchResults';
 import ModeratorDashboard from './components/ModeratorDashboard';
 import AdminDashboard from './components/AdminDashboard';
 import AnalystDashboard from './components/AnalystDashboard';
+import LanguageFooter from './components/LanguageFooter';
+import { LanguageProvider } from './context/LanguageContext';
 
 export default function App() {
   // Global States
@@ -142,7 +144,8 @@ export default function App() {
   };
 
   return (
-    <Router>
+    <LanguageProvider>
+      <Router>
       {/* Visual Identity Splash Screen */}
       <SplashScreen />
 
@@ -208,6 +211,8 @@ export default function App() {
         {/* Incident Search Results */}
         <Route path="/search-incidents" element={<SearchResults incidents={incidents} searchType="incidents" />} />
       </Routes>
-    </Router>
+        <LanguageFooter />
+      </Router>
+    </LanguageProvider>
   );
 }

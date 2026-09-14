@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { ArrowLeft, Loader2, MapPin, User, AlertTriangle } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function SearchResults({ incidents = [] }) {
   const [searchParams] = useSearchParams();
   const query = searchParams.get('q') || searchParams.get('search');
   const [filteredIncidents, setFilteredIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const { t } = useLanguage();
 
   useEffect(() => {
     if (!query) {
@@ -26,7 +28,7 @@ export default function SearchResults({ incidents = [] }) {
     return (
       <div className="d-flex flex-column align-items-center justify-content-center p-5 flex-grow-1" style={{ minHeight: '400px' }}>
         <Loader2 className="animate-spin text-primary-navy mb-3" size={36} />
-        <p className="text-muted">Buscando incidentes...</p>
+        <p className="text-muted">{t.searching}</p>
       </div>
     );
   }
@@ -34,10 +36,10 @@ export default function SearchResults({ incidents = [] }) {
   if (!query && filteredIncidents.length === 0) {
     return (
       <div className="container p-5 text-center">
-        <h4 className="text-muted">No hay incidentes registrados</h4>
+        <h4 className="text-muted">{t.noIncidents}</h4>
         <p className="small text-muted mb-4">Los reportes de incidentes de la comunidad aparecerán aquí.</p>
         <Link to="/" className="btn-custom btn-custom-primary">
-          <ArrowLeft size={16} /> Volver al Mapa
+          <ArrowLeft size={16} /> {t.backToMap}
         </Link>
       </div>
     );
@@ -49,7 +51,7 @@ export default function SearchResults({ incidents = [] }) {
         <h4 className="text-muted">No se encontraron incidentes para "{query}"</h4>
         <p className="small text-muted mb-4">Intenta buscar por tipo (Hurto, Iluminación, Sospechoso), zona o descripción.</p>
         <Link to="/" className="btn-custom btn-custom-primary">
-          <ArrowLeft size={16} /> Volver al Mapa
+          <ArrowLeft size={16} /> {t.backToMap}
         </Link>
       </div>
     );
@@ -65,7 +67,7 @@ export default function SearchResults({ incidents = [] }) {
       </div>
 
       <h3 className="mb-4">
-        Incidentes Reportados
+        {t.reportedIncidents}
         <span className="badge bg-navy-primary text-white ms-2">{filteredIncidents.length}</span>
         {query && <span className="text-muted" style={{ fontSize: '0.9rem' }}> — Búsqueda: "{query}"</span>}
       </h3>

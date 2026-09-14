@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function SplashScreen() {
   const [visible, setVisible] = useState(true);
+  const { language } = useLanguage();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -21,7 +23,7 @@ export default function SplashScreen() {
         className="splash-logo"
       />
       <div className="splash-slogan">
-        Movilízate con información
+        {language === 'en' ? 'Move with information' : 'Movilízate con información'}
       </div>
     </div>
   );

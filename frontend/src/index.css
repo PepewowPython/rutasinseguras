@@ -38,6 +38,44 @@ body {
   line-height: 1.6;
 }
 
+.language-footer {
+  min-height: 42px;
+  padding: 8px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--navy-primary);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+}
+
+.language-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--sun-warning);
+  border-radius: 4px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--sun-warning);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.language-toggle:hover,
+.language-toggle:focus-visible {
+  background: var(--sun-warning);
+  color: var(--navy-primary);
+}
+
+.language-code {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-title);
   color: var(--navy-primary);

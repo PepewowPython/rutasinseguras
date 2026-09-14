@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Search, User, LogOut, ShieldAlert, Map, ShieldCheck, BarChart2, Settings, Shield } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMode, reportMode, onSwitchDemoRole }) {
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useLanguage();
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -34,7 +36,7 @@ export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMod
         <input
           type="text"
           className="search-input"
-          placeholder="Buscar incidentes por tipo, zona o descripción..."
+          placeholder={t.searchPlaceholder}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
@@ -42,24 +44,24 @@ export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMod
 
       <div className="nav-links-custom">
         <Link to="/" className={`nav-link-custom ${location.pathname === '/' ? 'active' : ''}`}>
-          <Map size={16} className="me-1 d-inline" /> Mapa
+          <Map size={16} className="me-1 d-inline" /> {t.map}
         </Link>
 
         {isModerator && (
           <Link to="/moderador" className={`nav-link-custom ${location.pathname === '/moderador' ? 'active font-weight-bold text-warning' : ''}`}>
-            <ShieldCheck size={16} className="me-1 d-inline" /> Moderación
+            <ShieldCheck size={16} className="me-1 d-inline" /> {t.moderation}
           </Link>
         )}
 
         {isAnalyst && (
           <Link to="/analitica" className={`nav-link-custom ${location.pathname === '/analitica' ? 'active font-weight-bold text-info' : ''}`}>
-            <BarChart2 size={16} className="me-1 d-inline" /> Analítica
+            <BarChart2 size={16} className="me-1 d-inline" /> {t.analytics}
           </Link>
         )}
 
         {isAdmin && (
           <Link to="/admin" className={`nav-link-custom ${location.pathname === '/admin' ? 'active font-weight-bold' : ''}`} style={{ color: '#E9D5FF' }}>
-            <Settings size={16} className="me-1 d-inline" /> Admin
+            <Settings size={16} className="me-1 d-inline" /> {t.admin}
           </Link>
         )}
 
@@ -70,7 +72,7 @@ export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMod
             style={{ padding: '6px 12px' }}
           >
             <ShieldAlert size={16} /> 
-            {reportMode ? 'Haz clic en el Mapa...' : 'Reportar Inseguridad'}
+            {reportMode ? t.reportMode : t.report}
           </button>
         )}
 
@@ -137,7 +139,7 @@ export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMod
           </div>
         ) : (
           <button onClick={onOpenLogin} className="btn-custom btn-custom-sm btn-custom-primary" style={{ padding: '6px 12px' }}>
-            <User size={16} /> Iniciar Sesión
+            <User size={16} /> {t.login}
           </button>
         )}
       </div>

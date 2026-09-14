@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Navigation, AlertTriangle, ShieldAlert, Heart, Plus, Trash2, User, KeyRound, MapPin } from 'lucide-react';
 import axios from 'axios';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function SidebarPanel({
   user,
@@ -17,6 +18,7 @@ export default function SidebarPanel({
   // Routing form state
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
+  const { t } = useLanguage();
 
   // Auth states
   const [isRegistering, setIsRegistering] = useState(false);
@@ -119,7 +121,7 @@ export default function SidebarPanel({
             style={activeTab === 'rutas' ? { color: 'var(--navy-primary)', borderBottom: '3px solid var(--navy-primary) !important' } : { color: 'var(--text-muted)' }}
             onClick={() => setActiveTab('rutas')}
           >
-            <Navigation size={16} className="me-1 d-inline" /> Rutas
+            <Navigation size={16} className="me-1 d-inline" /> {t.routes}
           </button>
         </li>
         <li className="nav-item">
@@ -128,7 +130,7 @@ export default function SidebarPanel({
             style={activeTab === 'incidentes' ? { color: 'var(--navy-primary)', borderBottom: '3px solid var(--navy-primary) !important' } : { color: 'var(--text-muted)' }}
             onClick={() => setActiveTab('incidentes')}
           >
-            <AlertTriangle size={16} className="me-1 d-inline" /> Incidentes
+            <AlertTriangle size={16} className="me-1 d-inline" /> {t.incidents}
           </button>
         </li>
         <li className="nav-item">
@@ -137,7 +139,7 @@ export default function SidebarPanel({
             style={activeTab === 'cuenta' ? { color: 'var(--navy-primary)', borderBottom: '3px solid var(--navy-primary) !important' } : { color: 'var(--text-muted)' }}
             onClick={() => setActiveTab('cuenta')}
           >
-            <User size={16} className="me-1 d-inline" /> {user ? 'Perfil' : 'Acceso'}
+            <User size={16} className="me-1 d-inline" /> {user ? t.profile : t.access}
           </button>
         </li>
       </ul>
@@ -148,10 +150,10 @@ export default function SidebarPanel({
         {/* ==================== TAB 1: RUTAS SEGURAS ==================== */}
         {activeTab === 'rutas' && (
           <div>
-            <h5 className="mb-3">Calcular Ruta Segura</h5>
+            <h5 className="mb-3">{t.safeRoute}</h5>
             <form onSubmit={handleRouteSubmit} className="mb-4">
               <div className="form-group-custom">
-                <label className="form-label-custom">Origen</label>
+                <label className="form-label-custom">{t.origin}</label>
                 <input
                   type="text"
                   className="form-input-custom"
@@ -162,7 +164,7 @@ export default function SidebarPanel({
                 />
               </div>
               <div className="form-group-custom">
-                <label className="form-label-custom">Destino</label>
+                <label className="form-label-custom">{t.destination}</label>
                 <input
                   type="text"
                   className="form-input-custom"
@@ -174,11 +176,11 @@ export default function SidebarPanel({
               </div>
               <div className="d-flex gap-2">
                 <button type="submit" className="btn-custom btn-custom-primary flex-grow-1 py-2">
-                  Buscar Ruta
+                  {t.searchRoute}
                 </button>
                 {routeData && (
                   <button type="button" onClick={onClearRoute} className="btn-custom btn-custom-secondary py-2">
-                    Limpiar
+                    {t.clear}
                   </button>
                 )}
               </div>
@@ -187,7 +189,7 @@ export default function SidebarPanel({
             {/* Quick Demo Suggestions */}
             {!routeData && (
               <div className="bg-white p-3 rounded shadow-sm mb-3">
-                <span className="text-muted small d-block mb-2 font-weight-bold">Búsquedas sugeridas (Medellín):</span>
+                <span className="text-muted small d-block mb-2 font-weight-bold">{t.suggestedSearches}</span>
                 <button 
                   type="button" 
                   onClick={() => handleSuggestionClick('Universidad de Antioquia', 'Parque Lleras')}
@@ -212,7 +214,7 @@ export default function SidebarPanel({
               <div className="bg-white p-3 rounded shadow-sm border-left-navy animate-fade-in">
                 <div className="d-flex align-items-center justify-content-between mb-2">
                   <h6 className="font-weight-bold text-primary-navy d-flex align-items-center gap-1 m-0">
-                    <Navigation size={16} /> Análisis de Ruta
+                    <Navigation size={16} /> {t.routeAnalysis}
                   </h6>
                   <span style={{ fontSize: '20px' }}>{routeData.safeTrafficIcon}</span>
                 </div>

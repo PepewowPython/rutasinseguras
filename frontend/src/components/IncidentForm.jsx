@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { AlertCircle, ShieldAlert } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
   const [title, setTitle] = useState('');
   const [type, setType] = useState('Hurto');
   const [description, setDescription] = useState('');
   const [reportedBy, setReportedBy] = useState(user ? user.name : 'Anónimo');
+  const { t, language } = useLanguage();
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -43,7 +45,7 @@ export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
         gap: '8px'
       }}>
         <ShieldAlert size={18} />
-        <h6 className="m-0 font-weight-bold" style={{ color: 'white' }}>Reportar Incidente de Riesgo</h6>
+        <h6 className="m-0 font-weight-bold" style={{ color: 'white' }}>{t.reportIncident}</h6>
       </div>
 
       <form onSubmit={handleSubmit} className="p-3">
@@ -53,7 +55,7 @@ export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
         </div>
 
         <div className="form-group-custom">
-          <label className="form-label-custom">Título del Reporte *</label>
+          <label className="form-label-custom">{t.reportTitle}</label>
           <input
             type="text"
             className="form-input-custom"
@@ -65,7 +67,7 @@ export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
         </div>
 
         <div className="form-group-custom">
-          <label className="form-label-custom">Tipo de Incidente *</label>
+          <label className="form-label-custom">{t.incidentType}</label>
           <select 
             className="form-input-custom form-select"
             value={type}
@@ -73,14 +75,14 @@ export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
             required
             style={{ appearance: 'auto' }}
           >
-            <option value="Hurto">Hurto / Robo</option>
-            <option value="Iluminación">Falta de Iluminación</option>
-            <option value="Sospechoso">Actividad Sospechosa</option>
+            <option value="Hurto">{language === 'en' ? 'Theft / Robbery' : 'Hurto / Robo'}</option>
+            <option value="Iluminación">{language === 'en' ? 'Poor Lighting' : 'Falta de Iluminación'}</option>
+            <option value="Sospechoso">{language === 'en' ? 'Suspicious Activity' : 'Actividad Sospechosa'}</option>
           </select>
         </div>
 
         <div className="form-group-custom">
-          <label className="form-label-custom">Descripción / Detalles</label>
+          <label className="form-label-custom">{t.description}</label>
           <textarea
             className="form-input-custom"
             rows="3"
@@ -92,7 +94,7 @@ export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
         </div>
 
         <div className="form-group-custom">
-          <label className="form-label-custom">Reportado Por</label>
+          <label className="form-label-custom">{t.reportedBy}</label>
           <input
             type="text"
             className="form-input-custom"
@@ -104,10 +106,10 @@ export default function IncidentForm({ coords, user, onSubmit, onCancel }) {
 
         <div className="d-flex gap-2 mt-3">
           <button type="submit" className="btn-custom btn-custom-danger flex-grow-1 py-2">
-            Enviar Reporte
+            {t.sendReport}
           </button>
           <button type="button" onClick={onCancel} className="btn-custom btn-custom-secondary py-2">
-            Cancelar
+            {t.cancel}
           </button>
         </div>
       </form>
