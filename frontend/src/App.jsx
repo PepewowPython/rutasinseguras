@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import axios from 'axios';
 import { getApiUrl } from './config/apiConfig';
+import { AUTH_LOGOUT_EVENT } from './config/axiosSetup';
 
 // Import components
 import SplashScreen from './components/SplashScreen';
@@ -18,9 +19,29 @@ import AnalystDashboard from './components/AnalystDashboard';
 import LanguageFooter from './components/LanguageFooter';
 import { LanguageProvider } from './context/LanguageContext';
 
+// Roles con acceso a cada panel (el Administrador entra a todos)
+const ROLE_ACCESS = {
+  moderador: ['Moderador', 'Administrador'],
+  analitica: ['Analista de Seguridad', 'Administrador'],
+  admin: ['Administrador']
+};
+
+// Protege una ruta en la interfaz. La protección real está en el backend:
+// esto solo evita mostrar paneles a quien no corresponde.
+function RequireRole({ user, authChecked, allowed, children }) {
+  if (!authChecked) {
+    return <div className="p-5 text-center text-muted">Verificando sesión…</div>;
+  }
+  if (!user || !allowed.includes(user.role)) {
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
 export default function App() {
   // Global States
   const [user, setUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [incidents, setIncidents] = useState([]);
   const [zones, setZones] = useState([]);
   
@@ -32,15 +53,36 @@ export default function App() {
 
   // Load user and map data on mount
   useEffect(() => {
-    // 1. Try restoring session
-    const storedUser = localStorage.getItem('user');
-    const storedToken = localStorage.getItem('token');
-    if (storedUser && storedToken) {
-      setUser(JSON.parse(storedUser));
-    }
+    // 1. Restaurar sesión validando el token con el backend (el rol viene del servidor,
+    //    no de localStorage, para que no se pueda falsificar editando el navegador)
+    const restoreSession = async () => {
+      const storedToken = localStorage.getItem('token');
+      if (!storedToken) {
+        setAuthChecked(true);
+        return;
+      }
+      try {
+        const res = await axios.get(`${getApiUrl()}/api/auth/me`);
+        setUser(res.data.user);
+        localStorage.setItem('user', JSON.stringify(res.data.user));
+      } catch (error) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        setUser(null);
+      } finally {
+        setAuthChecked(true);
+      }
+    };
+    restoreSession();
+
+    // Si el backend rechaza el token en cualquier momento, cerrar sesión
+    const onForcedLogout = () => setUser(null);
+    window.addEventListener(AUTH_LOGOUT_EVENT, onForcedLogout);
 
     // 2. Fetch incidents and zones
     fetchMapData();
+
+    return () => window.removeEventListener(AUTH_LOGOUT_EVENT, onForcedLogout);
   }, []);
 
   const fetchMapData = async () => {
@@ -76,7 +118,8 @@ export default function App() {
     setSidebarTab('cuenta');
   };
 
-  // Quick Demo Role Switcher
+  // Quick Demo Role Switcher (solo en desarrollo; solo cambia la vista,
+  // el backend sigue exigiendo el rol real del usuario)
   const handleSwitchDemoRole = (newRole) => {
     const activeUser = user || {
       id: 'demo-user',
@@ -156,7 +199,7 @@ export default function App() {
         onOpenLogin={handleOpenLogin}
         onTriggerReportMode={handleTriggerReportMode}
         reportMode={reportMode}
-        onSwitchDemoRole={handleSwitchDemoRole}
+        onSwitchDemoRole={import.meta.env.DEV ? handleSwitchDemoRole : undefined}
       />
 
       <Routes>
@@ -200,13 +243,25 @@ export default function App() {
         />
 
         {/* Role 2: Moderator View */}
-        <Route path="/moderador" element={<ModeratorDashboard />} />
+        <Route path="/moderador" element={
+          <RequireRole user={user} authChecked={authChecked} allowed={ROLE_ACCESS.moderador}>
+            <ModeratorDashboard />
+          </RequireRole>
+        } />
 
         {/* Role 3: Analyst Intelligence Dashboard View */}
-        <Route path="/analitica" element={<AnalystDashboard />} />
+        <Route path="/analitica" element={
+          <RequireRole user={user} authChecked={authChecked} allowed={ROLE_ACCESS.analitica}>
+            <AnalystDashboard />
+          </RequireRole>
+        } />
 
         {/* Role 4: System Admin User Management View */}
-        <Route path="/admin" element={<AdminDashboard />} />
+        <Route path="/admin" element={
+          <RequireRole user={user} authChecked={authChecked} allowed={ROLE_ACCESS.admin}>
+            <AdminDashboard />
+          </RequireRole>
+        } />
 
         {/* Incident Search Results */}
         <Route path="/search-incidents" element={<SearchResults incidents={incidents} searchType="incidents" />} />

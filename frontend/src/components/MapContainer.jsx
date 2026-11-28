@@ -1,5 +1,19 @@
 import React, { useEffect, useRef } from 'react';
 
+// Escapa texto antes de insertarlo en HTML de Leaflet (bindPopup / divIcon).
+// Los incidentes los crean usuarios, así que nunca se deben interpolar sin escapar.
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Solo permite colores CSS simples (hex, nombres, var(--x)) para atributos style
+const safeColor = (value, fallback = '#6B7280') =>
+  /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|var\(--[a-zA-Z0-9-]+\))$/.test(String(value ?? '')) ? value : fallback;
+
 export default function MapContainer({ 
   incidents, 
   zones, 
@@ -81,9 +95,9 @@ export default function MapContainer({
       })
       .bindPopup(`
         <div style="font-family: 'Roboto', sans-serif;">
-          <h6 style="color: ${zone.color}; font-weight: bold; margin-bottom: 4px;">ZONA DE RIESGO: ${zone.level.toUpperCase()}</h6>
-          <strong>${zone.name}</strong>
-          <p style="font-size: 12px; color: #4b5563; margin-top: 4px; margin-bottom: 0;">${zone.description}</p>
+          <h6 style="color: ${safeColor(zone.color)}; font-weight: bold; margin-bottom: 4px;">ZONA DE RIESGO: ${escapeHtml(String(zone.level ?? '').toUpperCase())}</h6>
+          <strong>${escapeHtml(zone.name)}</strong>
+          <p style="font-size: 12px; color: #4b5563; margin-top: 4px; margin-bottom: 0;">${escapeHtml(zone.description)}</p>
         </div>
       `)
       .addTo(zonesGroup.current);
@@ -139,13 +153,13 @@ export default function MapContainer({
         .bindPopup(`
           <div style="font-family: 'Roboto', sans-serif; max-width: 200px;">
             <div style="font-size: 11px; text-transform: uppercase; font-weight: bold; color: ${markerColor}; margin-bottom: 2px;">
-              ${inc.type}
+              ${escapeHtml(inc.type)}
             </div>
-            <h6 style="font-weight: bold; font-size: 14px; margin-bottom: 6px; color: #111827;">${inc.title}</h6>
-            <p style="font-size: 12px; color: #374151; margin-bottom: 8px; line-height: 1.4;">${inc.description}</p>
+            <h6 style="font-weight: bold; font-size: 14px; margin-bottom: 6px; color: #111827;">${escapeHtml(inc.title)}</h6>
+            <p style="font-size: 12px; color: #374151; margin-bottom: 8px; line-height: 1.4;">${escapeHtml(inc.description)}</p>
             <div style="font-size: 10px; color: #9ca3af; border-top: 1px solid #f3f4f6; padding-top: 4px; display: flex; justify-content: space-between;">
-              <span>Por: ${inc.reportedBy}</span>
-              <span>${formattedDate}</span>
+              <span>Por: ${escapeHtml(inc.reportedBy)}</span>
+              <span>${escapeHtml(formattedDate)}</span>
             </div>
           </div>
         `)

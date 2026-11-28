@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mysql from 'mysql2/promise';
+import crypto from 'crypto';
 
 dotenv.config();
 
@@ -16,7 +17,33 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DB_PATH = path.join(__dirname, 'db.json');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'rutas-inseguras-super-secret-key';
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+// JWT secret: obligatorio en producción. En desarrollo, si no está definido,
+// se genera uno aleatorio por arranque (las sesiones se invalidan al reiniciar).
+const JWT_SECRET = (() => {
+  const secret = process.env.JWT_SECRET;
+  if (secret && secret !== 'rutas-inseguras-super-secret-key' && secret.length >= 32) {
+    return secret;
+  }
+  if (IS_PRODUCTION) {
+    console.error('FATAL: define JWT_SECRET (mínimo 32 caracteres, distinto al de .env.example).');
+    process.exit(1);
+  }
+  console.warn('⚠️  JWT_SECRET no definido o inseguro. Usando un secreto aleatorio temporal (solo desarrollo).');
+  return crypto.randomBytes(48).toString('hex');
+})();
+
+// Roles y estados válidos
+const ROLES = {
+  ADMIN: 'Administrador',
+  MODERATOR: 'Moderador',
+  ANALYST: 'Analista de Seguridad',
+  CITIZEN: 'Usuario Ciudadano'
+};
+const VALID_ROLES = Object.values(ROLES);
+const VALID_USER_STATUS = ['activo', 'suspendido'];
+const VALID_INCIDENT_STATUS = ['pendiente', 'aprobado', 'rechazado'];
 const DB_CONFIG = {
   host: process.env.DB_HOST || 'localhost',
   port: Number(process.env.DB_PORT || 3306),
@@ -60,8 +87,21 @@ function mapUserRow(row) {
     email: row.correo ?? row.email,
     phone: row.telefono ?? '',
     role: row.nombre_rol ?? row.role ?? 'Usuario Ciudadano',
+    status: row.estado ?? row.status ?? 'activo',
     contacts: []
   };
+}
+
+async function findUserByIdMaria(id) {
+  if (!mariaDbPool) return null;
+  const [rows] = await mariaDbPool.query(
+    `SELECT u.*, r.nombre_rol
+     FROM usuarios u
+     LEFT JOIN roles r ON r.id_rol = u.id_rol
+     WHERE u.id_usuario = ? LIMIT 1`,
+    [id]
+  );
+  return rows[0] || null;
 }
 
 async function findUserByEmailMaria(email) {
@@ -124,6 +164,79 @@ async function writeDB(data) {
   await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
 }
 
+// ==========================================
+// AUTH MIDDLEWARE (JWT + RBAC)
+// ==========================================
+
+function signToken(userId, source) {
+  return jwt.sign({ userId: String(userId), src: source }, JWT_SECRET, { expiresIn: '7d' });
+}
+
+// Carga el usuario real desde la base de datos (nunca confiar en el rol que envía el cliente)
+async function loadUserFromToken(decoded) {
+  if (decoded.src === 'mariadb') {
+    if (!mariaDbReady) return null;
+    const row = await findUserByIdMaria(decoded.userId);
+    return row ? mapUserRow(row) : null;
+  }
+  const db = await readDB();
+  const user = db.users.find(u => String(u.id) === String(decoded.userId));
+  if (!user) return null;
+  const { password, ...safeUser } = user;
+  return { role: ROLES.CITIZEN, status: 'activo', ...safeUser };
+}
+
+async function resolveUser(req) {
+  const authHeader = req.headers.authorization || '';
+  const [scheme, token] = authHeader.split(' ');
+  if (scheme !== 'Bearer' || !token) return { error: 'No autorizado', code: 401 };
+
+  let decoded;
+  try {
+    decoded = jwt.verify(token, JWT_SECRET);
+  } catch {
+    return { error: 'Token inválido o expirado', code: 401 };
+  }
+
+  const user = await loadUserFromToken(decoded);
+  if (!user) return { error: 'Usuario no encontrado', code: 401 };
+  if (user.status === 'suspendido') return { error: 'Cuenta suspendida', code: 403 };
+  return { user, source: decoded.src || 'json' };
+}
+
+// Exige un token válido
+async function requireAuth(req, res, next) {
+  try {
+    const result = await resolveUser(req);
+    if (result.error) return res.status(result.code).json({ error: result.error });
+    req.user = result.user;
+    req.authSource = result.source;
+    next();
+  } catch (err) {
+    res.status(500).json({ error: 'Error de autenticación' });
+  }
+}
+
+// Si hay token válido lo usa; si no, continúa como anónimo
+async function optionalAuth(req, res, next) {
+  try {
+    if (req.headers.authorization) {
+      const result = await resolveUser(req);
+      if (result.user) req.user = result.user;
+    }
+  } catch { /* anónimo */ }
+  next();
+}
+
+// Exige uno de los roles indicados. El Administrador siempre tiene acceso.
+function requireRole(...allowedRoles) {
+  return (req, res, next) => {
+    const role = req.user?.role;
+    if (role === ROLES.ADMIN || allowedRoles.includes(role)) return next();
+    return res.status(403).json({ error: 'No tienes permisos para esta acción' });
+  };
+}
+
 // Author signature
 const AUTHOR = {
   name: 'Jean',
@@ -154,8 +267,8 @@ app.post('/api/auth/register', async (req, res) => {
       }
 
       const user = mapUserRow(created);
-      const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
-      return res.status(201).json({ token, user: { ...user, password: undefined } });
+      const token = signToken(user.id, 'mariadb');
+      return res.status(201).json({ token, user });
     }
 
     const db = await readDB();
@@ -171,13 +284,15 @@ app.post('/api/auth/register', async (req, res) => {
       email: email.toLowerCase(),
       password: hashedPassword,
       phone: phone || '',
+      role: ROLES.CITIZEN,
+      status: 'activo',
       contacts: []
     };
 
     db.users.push(newUser);
     await writeDB(db);
 
-    const token = jwt.sign({ userId: newUser.id }, JWT_SECRET, { expiresIn: '7d' });
+    const token = signToken(newUser.id, 'json');
     const { password: _, ...userWithoutPassword } = newUser;
     res.status(201).json({ token, user: userWithoutPassword });
   } catch (err) {
@@ -204,7 +319,10 @@ app.post('/api/auth/login', async (req, res) => {
       }
 
       const user = mapUserRow(userRow);
-      const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
+      if (user.status === 'suspendido') {
+        return res.status(403).json({ error: 'Tu cuenta está suspendida. Contacta al administrador.' });
+      }
+      const token = signToken(user.id, 'mariadb');
       return res.json({ token, user });
     }
 
@@ -219,42 +337,58 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Credenciales inválidas' });
     }
 
-    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
+    if (user.status === 'suspendido') {
+      return res.status(403).json({ error: 'Tu cuenta está suspendida. Contacta al administrador.' });
+    }
+
+    const token = signToken(user.id, 'json');
     const { password: _, ...userWithoutPassword } = user;
-    res.json({ token, user: userWithoutPassword });
+    res.json({ token, user: { role: ROLES.CITIZEN, status: 'activo', ...userWithoutPassword } });
   } catch (err) {
     res.status(500).json({ error: 'Error del servidor al iniciar sesión' });
   }
 });
 
+// Sesión actual: el frontend la usa para validar el token y obtener el rol real
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  res.json({ user: req.user });
+});
+
 // Get/update contacts
-app.post('/api/auth/contacts', async (req, res) => {
+app.post('/api/auth/contacts', requireAuth, async (req, res) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader) return res.status(401).json({ error: 'No autorizado' });
-    
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET);
-    
     const { contacts } = req.body; // array of {name, phone}
-    if (!Array.isArray(contacts)) {
-      return res.status(400).json({ error: 'El formato de contactos debe ser un array' });
+    if (!Array.isArray(contacts) || contacts.length > 20) {
+      return res.status(400).json({ error: 'El formato de contactos debe ser un array (máximo 20)' });
+    }
+    const cleanContacts = contacts.map(c => ({
+      name: String(c?.name ?? '').slice(0, 100),
+      phone: String(c?.phone ?? '').slice(0, 20),
+      ...(c?.relacion ? { relacion: String(c.relacion).slice(0, 50) } : {})
+    }));
+
+    if (req.authSource === 'mariadb') {
+      return res.status(501).json({ error: 'Contactos de confianza aún no implementados en MariaDB' });
     }
 
     const db = await readDB();
-    const userIdx = db.users.findIndex(u => u.id === decoded.userId);
+    const userIdx = db.users.findIndex(u => String(u.id) === String(req.user.id));
     if (userIdx === -1) return res.status(404).json({ error: 'Usuario no encontrado' });
 
-    db.users[userIdx].contacts = contacts;
+    db.users[userIdx].contacts = cleanContacts;
     await writeDB(db);
 
     res.json({ success: true, contacts: db.users[userIdx].contacts });
   } catch (err) {
-    res.status(401).json({ error: 'Token inválido o expirado' });
+    res.status(500).json({ error: 'Error al guardar contactos' });
   }
 });
 
+// Endpoint de utilidad SOLO para desarrollo
 app.post('/api/dev/test-user', async (req, res) => {
+  if (IS_PRODUCTION) {
+    return res.status(404).json({ error: 'No encontrado' });
+  }
   try {
     const payload = {
       name: req.body.name || 'Usuario Prueba',
@@ -291,7 +425,8 @@ app.post('/api/dev/test-user', async (req, res) => {
     const db = await readDB();
     const existing = db.users.find(u => u.email.toLowerCase() === payload.email.toLowerCase());
     if (existing) {
-      return res.status(200).json({ message: 'El usuario de prueba ya existía en JSON', source: 'json', user: existing });
+      const { password: _, ...safeExisting } = existing;
+      return res.status(200).json({ message: 'El usuario de prueba ya existía en JSON', source: 'json', user: safeExisting });
     }
 
     const hashedPassword = await bcrypt.hash(payload.password, 10);
@@ -301,6 +436,8 @@ app.post('/api/dev/test-user', async (req, res) => {
       email: payload.email.toLowerCase(),
       password: hashedPassword,
       phone: payload.phone,
+      role: ROLES.CITIZEN,
+      status: 'activo',
       contacts: []
     };
 
@@ -321,10 +458,19 @@ app.post('/api/dev/test-user', async (req, res) => {
 // INCIDENTS & RISK ZONES ENDPOINTS
 // ==========================================
 
-app.get('/api/incidents', async (req, res) => {
+app.get('/api/incidents', optionalAuth, async (req, res) => {
   try {
     const db = await readDB();
     const { status, all } = req.query;
+
+    // Ver incidentes no aprobados (pendientes/rechazados) requiere rol de staff
+    if (all === 'true' || (status && status !== 'aprobado')) {
+      const role = req.user?.role;
+      const isStaff = [ROLES.ADMIN, ROLES.MODERATOR, ROLES.ANALYST].includes(role);
+      if (!req.user) return res.status(401).json({ error: 'No autorizado' });
+      if (!isStaff) return res.status(403).json({ error: 'No tienes permisos para esta acción' });
+    }
+
     if (all === 'true') {
       return res.json(db.incidents);
     }
@@ -339,25 +485,37 @@ app.get('/api/incidents', async (req, res) => {
   }
 });
 
-app.post('/api/incidents', async (req, res) => {
+app.post('/api/incidents', optionalAuth, async (req, res) => {
   try {
-    const { title, type, description, latitude, longitude, reportedBy, ubicacion, status } = req.body;
-    if (!title || !type || !latitude || !longitude) {
+    // Nota: 'status' del cliente se ignora a propósito; todo reporte entra a moderación.
+    const { title, type, description, latitude, longitude, reportedBy, ubicacion } = req.body;
+    const lat = parseFloat(latitude);
+    const lng = parseFloat(longitude);
+    if (!title || !type || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       return res.status(400).json({ error: 'Faltan campos del incidente' });
     }
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: 'Coordenadas inválidas' });
+    }
+
+    // Si hay sesión, el autor es el usuario autenticado; si no, se respeta "Anónimo"
+    const author = req.user
+      ? (reportedBy === 'Anónimo' ? 'Anónimo' : req.user.name)
+      : 'Anónimo';
 
     const db = await readDB();
     const newIncident = {
       id: `inc-${Date.now()}`,
-      title,
-      type,
-      description: description || '',
-      latitude: parseFloat(latitude),
-      longitude: parseFloat(longitude),
-      ubicacion: ubicacion || `Lat ${parseFloat(latitude).toFixed(4)}, Lng ${parseFloat(longitude).toFixed(4)}`,
+      title: String(title).slice(0, 150),
+      type: String(type).slice(0, 50),
+      description: String(description || '').slice(0, 2000),
+      latitude: lat,
+      longitude: lng,
+      ubicacion: ubicacion ? String(ubicacion).slice(0, 200) : `Lat ${lat.toFixed(4)}, Lng ${lng.toFixed(4)}`,
       date: new Date().toISOString(),
-      reportedBy: reportedBy || 'Anónimo',
-      status: status || 'pendiente', // Sent to moderation queue by default
+      reportedBy: author,
+      reporterId: req.user ? String(req.user.id) : null,
+      status: 'pendiente', // Siempre a la cola de moderación
       notes: 'Pendiente de moderación comunitaria'
     };
 
@@ -383,7 +541,7 @@ app.get('/api/zones', async (req, res) => {
 // ADMIN ENDPOINTS (USER MANAGEMENT)
 // ==========================================
 
-app.get('/api/admin/users', async (req, res) => {
+app.get('/api/admin/users', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const db = await readDB();
     const safeUsers = db.users.map(({ password, ...u }) => u);
@@ -393,10 +551,22 @@ app.get('/api/admin/users', async (req, res) => {
   }
 });
 
-app.patch('/api/admin/users/:id', async (req, res) => {
+app.patch('/api/admin/users/:id', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const { id } = req.params;
     const { role, status, name, phone } = req.body;
+
+    if (role !== undefined && !VALID_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Rol inválido' });
+    }
+    if (status !== undefined && !VALID_USER_STATUS.includes(status)) {
+      return res.status(400).json({ error: 'Estado inválido' });
+    }
+    // Evitar que un admin se bloquee a sí mismo por accidente
+    if (String(id) === String(req.user.id) && ((role && role !== ROLES.ADMIN) || status === 'suspendido')) {
+      return res.status(400).json({ error: 'No puedes quitarte el rol de administrador ni suspender tu propia cuenta' });
+    }
+
     const db = await readDB();
     const userIdx = db.users.findIndex(u => u.id === String(id));
     if (userIdx === -1) {
@@ -405,8 +575,8 @@ app.patch('/api/admin/users/:id', async (req, res) => {
 
     if (role) db.users[userIdx].role = role;
     if (status) db.users[userIdx].status = status;
-    if (name) db.users[userIdx].name = name;
-    if (phone !== undefined) db.users[userIdx].phone = phone;
+    if (name) db.users[userIdx].name = String(name).slice(0, 100);
+    if (phone !== undefined) db.users[userIdx].phone = String(phone).slice(0, 20);
 
     await writeDB(db);
     const { password, ...updatedUser } = db.users[userIdx];
@@ -416,9 +586,12 @@ app.patch('/api/admin/users/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/admin/users/:id', async (req, res) => {
+app.delete('/api/admin/users/:id', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const { id } = req.params;
+    if (String(id) === String(req.user.id)) {
+      return res.status(400).json({ error: 'No puedes eliminar tu propia cuenta' });
+    }
     const db = await readDB();
     const initialLen = db.users.length;
     db.users = db.users.filter(u => u.id !== String(id));
@@ -436,7 +609,7 @@ app.delete('/api/admin/users/:id', async (req, res) => {
 // MODERATOR ENDPOINTS (INCIDENT VERIFICATION)
 // ==========================================
 
-app.get('/api/moderator/incidents', async (req, res) => {
+app.get('/api/moderator/incidents', requireAuth, requireRole(ROLES.MODERATOR), async (req, res) => {
   try {
     const db = await readDB();
     res.json(db.incidents);
@@ -445,10 +618,13 @@ app.get('/api/moderator/incidents', async (req, res) => {
   }
 });
 
-app.patch('/api/moderator/incidents/:id', async (req, res) => {
+app.patch('/api/moderator/incidents/:id', requireAuth, requireRole(ROLES.MODERATOR), async (req, res) => {
   try {
     const { id } = req.params;
     const { title, type, description, latitude, longitude, ubicacion, status, notes } = req.body;
+    if (status !== undefined && !VALID_INCIDENT_STATUS.includes(status)) {
+      return res.status(400).json({ error: 'Estado de incidente inválido' });
+    }
     const db = await readDB();
     const incIdx = db.incidents.findIndex(i => i.id === String(id));
     if (incIdx === -1) {
@@ -463,6 +639,10 @@ app.patch('/api/moderator/incidents/:id', async (req, res) => {
     if (ubicacion) db.incidents[incIdx].ubicacion = ubicacion;
     if (status) db.incidents[incIdx].status = status;
     if (notes !== undefined) db.incidents[incIdx].notes = notes;
+    if (status) {
+      db.incidents[incIdx].moderatedBy = String(req.user.id);
+      db.incidents[incIdx].moderatedAt = new Date().toISOString();
+    }
 
     await writeDB(db);
     res.json(db.incidents[incIdx]);
@@ -471,11 +651,15 @@ app.patch('/api/moderator/incidents/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/moderator/incidents/:id', async (req, res) => {
+app.delete('/api/moderator/incidents/:id', requireAuth, requireRole(ROLES.MODERATOR), async (req, res) => {
   try {
     const { id } = req.params;
     const db = await readDB();
+    const initialLen = db.incidents.length;
     db.incidents = db.incidents.filter(i => i.id !== String(id));
+    if (db.incidents.length === initialLen) {
+      return res.status(404).json({ error: 'Incidente no encontrado' });
+    }
     await writeDB(db);
     res.json({ message: 'Incidente eliminado por el moderador' });
   } catch (err) {
@@ -487,7 +671,7 @@ app.delete('/api/moderator/incidents/:id', async (req, res) => {
 // ANALYST ENDPOINTS (SECURITY INTELLIGENCE)
 // ==========================================
 
-app.get('/api/analytics/metrics', async (req, res) => {
+app.get('/api/analytics/metrics', requireAuth, requireRole(ROLES.ANALYST), async (req, res) => {
   try {
     const db = await readDB();
     const totalIncidents = db.incidents.length;
