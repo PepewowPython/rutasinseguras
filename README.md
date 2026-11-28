@@ -26,7 +26,7 @@ El proyecto está estructurado en una arquitectura cliente-servidor desacoplada:
 ## 📁 Estructura del Repositorio
 
 ```text
-Practica-Final-1-/
+rutasinseguras/
 ├── README.md                                # Documentación principal del repositorio
 ├── package.json                             # Configuración del Monorepo (Scripts concurrentes)
 ├── index.js                                 # Punto de entrada / Pruebas sencillas
@@ -46,15 +46,19 @@ Practica-Final-1-/
 │   ├── Licitacion_de_Requerimientos.md      # Pliego técnico y criterios de contratación
 │   ├── Mapa_de_Navegacion.md                 # Mapa de navegación de vistas, roles y flujos
 │   ├── Historias_de_Usuario_Rutas_Inseguras.md # Historias de usuario (HU) con validaciones y RN
-│   ├── DICCIONARIO_BASE_DE_DATOS.md         # Diccionario de base de datos (copia sincronizada)
 │   ├── consultas_bd.txt                     # 500+ líneas de consultas SQL avanzadas y analíticas
 │   ├── consultas_resumidas.txt              # Resumen ejecutivo de consultas MariaDB
 │   ├── Estado del Arte “Rutas Inseguras”.docx
 │   ├── Manual_Identidad_Visual_RutasInseguras.docx
 │   └── SEMI-PRACTICA-FRONTEND.pdf
+├── logos/                                   # Entregable del Manual de Identidad (10 variantes PNG + files.zip)
 └── frontend/                                # Aplicación SPA en React 19 + Vite
     ├── src/
-    │   ├── App.jsx                          # Componente raíz con enrutamiento y estado global
+    │   ├── App.jsx                          # Componente raíz con enrutamiento, estado global y rutas protegidas por rol
+    │   ├── config/
+    │   │   ├── apiConfig.js                 # URL base de la API
+    │   │   └── axiosSetup.js                # Interceptor: adjunta el JWT y cierra sesión ante un 401
+    │   ├── context/LanguageContext.jsx      # Textos multilenguaje (ES/EN)
     │   ├── index.css                        # Tokens de diseño, estilos globales y utilidades
     │   └── components/                      # Componentes visuales y paneles por rol
     │       ├── AdminDashboard.jsx           # Panel de administración de usuarios y RBAC
@@ -62,9 +66,8 @@ Practica-Final-1-/
     │       ├── ModeratorDashboard.jsx       # Panel de moderación y auditoría de reportes
     │       ├── MapContainer.jsx             # Mapa Leaflet interactivo con trazado de rutas
     │       ├── Navbar.jsx                   # Barra de navegación con indicador de rol activo
-    │       ├── SidebarPanel.jsx             # Panel lateral con accesos rápidos y perfiles
+    │       ├── SidebarPanel.jsx             # Panel lateral: rutas (origen/destino), cuenta y contactos SOS
     │       ├── IncidentForm.jsx             # Formulario emergente para reportar inseguridad
-    │       ├── RouteCalculator.jsx          # Calculadora de origen/destino y nivel de riesgo
     │       └── SearchResults.jsx            # Filtro y lista de resultados de incidentes
     └── package.json                         # Dependencias del cliente web
 ```
@@ -93,9 +96,18 @@ La plataforma implementa control de acceso basado en roles (**RBAC**) con 4 nive
 ### Paso 1: Clonar e instalar dependencias
 ```bash
 git clone <URL_DEL_REPOSITORIO>
-cd Practica-Final-1-
+cd rutasinseguras
 npm run install:all
 ```
+
+### Paso 1.1: Variables de entorno del backend
+Copia `backend/.env.example` a `backend/.env` y define un `JWT_SECRET` propio (mínimo 32 caracteres):
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+- Si no defines `JWT_SECRET`, en desarrollo el servidor genera uno temporal y **las sesiones se cierran cada vez que reinicias el backend**.
+- Con `NODE_ENV=production` el servidor **no arranca** sin un `JWT_SECRET` válido.
+- Si dejas vacías las variables `DB_*`, el backend usa `backend/db.json` (modo demo).
 
 ### Paso 2: Iniciar la Aplicación
 
@@ -115,6 +127,8 @@ Abre tu navegador en **`http://localhost:5173/`**.
 
 ## 🔑 Credenciales de Prueba por Rol
 
+> ⚠️ Cuentas solo para desarrollo/demo. No uses estas contraseñas en un despliegue real.
+
 Para probar cada panel específico, puedes iniciar sesión con las siguientes cuentas de prueba preconfiguradas:
 
 - 🟣 **Administrador**: `admin@rutasinseguras.com` / contraseña de cuenta admin
@@ -126,31 +140,42 @@ Para probar cada panel específico, puedes iniciar sesión con las siguientes cu
 
 ## 📡 Endpoints de la API REST (`backend/server.js`)
 
-| Método | Ruta | Descripción |
-| :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Autenticación de usuarios y generación de JWT |
-| `POST` | `/api/auth/register` | Registro de nuevos usuarios ciudadanos |
-| `GET` | `/api/incidents` | Lista pública de incidentes aprobados |
-| `POST` | `/api/incidents` | Creación de reporte ciudadano (estado `pendiente`) |
-| `PUT` | `/api/incidents/:id/status` | Moderación de estado (`aprobado`/`rechazado`) |
-| `GET` | `/api/users` | Lista de usuarios registrados (Requiere rol Admin) |
-| `PUT` | `/api/users/:id` | Modificación de rol o estado de usuario |
-| `GET` | `/api/zones` | Catálogo de zonas de riesgo |
-| `POST` | `/api/routes` | Cálculo de ruta segura y alternativas |
-| `GET` | `/api/analytics` | Métricas consolidadas para el Analista de Seguridad |
+Las rutas protegidas exigen el encabezado `Authorization: Bearer <token>`. El rol se lee del usuario en la base de datos (no del cliente) y el **Administrador** tiene acceso a todo.
+
+| Método | Ruta | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Público | Registro de usuario ciudadano (devuelve JWT) |
+| `POST` | `/api/auth/login` | Público | Inicio de sesión (devuelve JWT). Cuentas suspendidas reciben `403` |
+| `GET` | `/api/auth/me` | Autenticado | Usuario de la sesión actual (rol real) |
+| `POST` | `/api/auth/contacts` | Autenticado | Reemplaza la lista de contactos de confianza (máx. 20) |
+| `GET` | `/api/incidents` | Público | Incidentes aprobados |
+| `GET` | `/api/incidents?all=true` · `?status=pendiente\|rechazado` | Moderador / Analista | Todos los incidentes o filtrados por estado |
+| `POST` | `/api/incidents` | Público (token opcional) | Nuevo reporte; **siempre** entra como `pendiente` |
+| `GET` | `/api/zones` | Público | Zonas de riesgo |
+| `POST` | `/api/routes` | Público | Ruta principal y alternativa (OSRM) con nivel de riesgo y tráfico |
+| `GET` | `/api/moderator/incidents` | Moderador | Cola de moderación completa |
+| `PATCH` | `/api/moderator/incidents/:id` | Moderador | Editar / aprobar / rechazar (`pendiente`, `aprobado`, `rechazado`) |
+| `DELETE` | `/api/moderator/incidents/:id` | Moderador | Eliminar incidente |
+| `GET` | `/api/admin/users` | Administrador | Lista de usuarios (sin contraseñas) |
+| `PATCH` | `/api/admin/users/:id` | Administrador | Cambiar rol, estado (`activo`/`suspendido`), nombre o teléfono |
+| `DELETE` | `/api/admin/users/:id` | Administrador | Eliminar usuario (no la propia cuenta) |
+| `GET` | `/api/analytics/metrics` | Analista | Métricas consolidadas |
+| `POST` | `/api/dev/test-user` | Solo desarrollo | Crea un usuario de prueba (deshabilitado en producción) |
+
+> ℹ️ Con MariaDB configurada, el login y el registro usan MariaDB; el resto de módulos (incidentes, moderación, administración, contactos) todavía usan `db.json`.
 
 ---
 
 ## 📜 Documentación del Proyecto
 
 Toda la documentación técnica se encuentra organizada en las carpetas `documentacion/` y `database/`:
-- 📊 **Matriz de Requerimientos**: [`documentacion/Matriz_Rutas_Seguras 5_09_2026.xlsx`](file:///c:/sena/Practica-Final-1-/documentacion/Matriz_Rutas_Seguras%205_09_2026.xlsx)
-- 🗄️ **Diccionario de Base de Datos**: [`database/DICCIONARIO_BASE_DE_DATOS.md`](file:///c:/sena/Practica-Final-1-/database/DICCIONARIO_BASE_DE_DATOS.md)
-- 💾 **Script SQL MariaDB**: [`database/rutas_inseguras_mariadb.sql`](file:///c:/sena/Practica-Final-1-/database/rutas_inseguras_mariadb.sql)
-- 🔎 **Consultas SQL Avanzadas**: [`documentacion/consultas_bd.txt`](file:///c:/sena/Practica-Final-1-/documentacion/consultas_bd.txt)
-- 🔄 **Modelo de Procesos BPMN 2.0**: [`documentacion/BPM_Proyecto_Rutas_Inseguras.md`](file:///c:/sena/Practica-Final-1-/documentacion/BPM_Proyecto_Rutas_Inseguras.md)
-- 📋 **Historias de Usuario**: [`documentacion/Historias_de_Usuario_Rutas_Inseguras.md`](file:///c:/sena/Practica-Final-1-/documentacion/Historias_de_Usuario_Rutas_Inseguras.md)
-- 📋 **Guía de Lanzamiento**: [`documentacion/INSTRUCCIONES_LANZAMIENTO.txt`](file:///c:/sena/Practica-Final-1-/documentacion/INSTRUCCIONES_LANZAMIENTO.txt)
+- 📊 **Matriz de Requerimientos**: [`documentacion/Matriz_Rutas_Seguras 5_09_2026.xlsx`](documentacion/Matriz_Rutas_Seguras%205_09_2026.xlsx)
+- 🗄️ **Diccionario de Base de Datos**: [`database/DICCIONARIO_BASE_DE_DATOS.md`](database/DICCIONARIO_BASE_DE_DATOS.md)
+- 💾 **Script SQL MariaDB**: [`database/rutas_inseguras_mariadb.sql`](database/rutas_inseguras_mariadb.sql)
+- 🔎 **Consultas SQL Avanzadas**: [`documentacion/consultas_bd.txt`](documentacion/consultas_bd.txt)
+- 🔄 **Modelo de Procesos BPMN 2.0**: [`documentacion/BPM_Proyecto_Rutas_Inseguras.md`](documentacion/BPM_Proyecto_Rutas_Inseguras.md)
+- 📋 **Historias de Usuario**: [`documentacion/Historias_de_Usuario_Rutas_Inseguras.md`](documentacion/Historias_de_Usuario_Rutas_Inseguras.md)
+- 📋 **Guía de Lanzamiento**: [`documentacion/INSTRUCCIONES_LANZAMIENTO.txt`](documentacion/INSTRUCCIONES_LANZAMIENTO.txt)
 
 ---
 

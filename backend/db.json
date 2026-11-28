@@ -65,35 +65,6 @@
           "phone": "3109876543"
         }
       ]
-    },
-    {
-      "id": "1788657583975",
-      "name": "Usuario Pruebas QA",
-      "email": "qa_1788657583856@rutas.com",
-      "password": "$2a$10$FrkHZMYmg0eGq/p4UJ/2JOZuKzvKfUQX3AUCKu2FA8rLmuM.HkD.u",
-      "phone": "3001234567",
-      "contacts": []
-    },
-    {
-      "id": "1788657600118",
-      "name": "Usuario Pruebas QA",
-      "email": "qa_1788657600003@rutas.com",
-      "password": "$2a$10$XX3we.TgXQZ3DQx//FcA6uCvA17BA/jFhLA3R.695GtoXs.s.IpiS",
-      "phone": "3001234567",
-      "contacts": []
-    },
-    {
-      "id": "1788657628563",
-      "name": "Usuario Pruebas QA",
-      "email": "qa_1788657628446@rutas.com",
-      "password": "$2a$10$n1sgW68xz11vbQeTm8FnuO/NnX.XeJPH7I7sSNYk6n8d5zfArCj9K",
-      "phone": "3001234567",
-      "contacts": [
-        {
-          "name": "Contacto SOS QA",
-          "phone": "3109998877"
-        }
-      ]
     }
   ],
   "incidents": [

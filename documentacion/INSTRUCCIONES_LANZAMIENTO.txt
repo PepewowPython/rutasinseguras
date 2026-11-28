@@ -94,7 +94,7 @@ PASO 4: Abrir la Aplicación
 ================================================================================
 - Matriz de Rutas Seguras: documentacion/Matriz_Rutas_Seguras 5_09_2026.xlsx
 - Script Base de Datos MariaDB: database/rutas_inseguras_mariadb.sql
-- Diccionario de Datos: documentacion/DICCIONARIO_BASE_DE_DATOS.md
+- Diccionario de Datos: database/DICCIONARIO_BASE_DE_DATOS.md
 - Consultas SQL Detalladas: documentacion/consultas_bd.txt
 - Modelado BPMN: documentacion/BPM_Proyecto_Rutas_Inseguras.md
 - Historias de Usuario: documentacion/Historias_de_Usuario_Rutas_Inseguras.md
