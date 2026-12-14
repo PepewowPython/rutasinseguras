@@ -30,3 +30,6 @@ Thumbs.db
 # Editores / herramientas locales
 .idea/
 .vscode/
+
+# Cache local de graphify (el grafo en graphify-out/ sí se versiona)
+graphify-out/cache/
