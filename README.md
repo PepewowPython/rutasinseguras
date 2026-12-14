@@ -185,6 +185,8 @@ Toda la documentación técnica se encuentra organizada en las carpetas `documen
 - 🔎 **Consultas SQL Avanzadas**: [`documentacion/consultas_bd.txt`](documentacion/consultas_bd.txt)
 - 🔄 **Modelo de Procesos BPMN 2.0**: [`documentacion/BPM_Proyecto_Rutas_Inseguras.md`](documentacion/BPM_Proyecto_Rutas_Inseguras.md)
 - 📋 **Historias de Usuario**: [`documentacion/Historias_de_Usuario_Rutas_Inseguras.md`](documentacion/Historias_de_Usuario_Rutas_Inseguras.md)
+- 🧪 **Pruebas de funcionamiento**: [`documentacion/PRUEBAS_FUNCIONAMIENTO.md`](documentacion/PRUEBAS_FUNCIONAMIENTO.md) (script: `pruebas/pruebas_api.mjs`)
+- 🐳 **Despliegue con Docker**: [`documentacion/DOCKER.md`](documentacion/DOCKER.md)
 - 📋 **Guía de Lanzamiento**: [`documentacion/INSTRUCCIONES_LANZAMIENTO.txt`](documentacion/INSTRUCCIONES_LANZAMIENTO.txt)
 
 ---

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Navigation, AlertTriangle, ShieldAlert, Heart, Plus, Trash2, User, KeyRound, MapPin } from 'lucide-react';
 import axios from 'axios';
+import { getApiUrl } from '../config/apiConfig';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function SidebarPanel({
