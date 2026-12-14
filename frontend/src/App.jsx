@@ -56,8 +56,8 @@ export default function App() {
     // 1. Restaurar sesión validando el token con el backend (el rol viene del servidor,
     //    no de localStorage, para que no se pueda falsificar editando el navegador)
     const restoreSession = async () => {
-      const storedToken = localStorage.getItem('token');
-      if (!storedToken) {
+      // Solo se consulta la sesión si hubo un inicio de sesión previo en este navegador
+      if (!localStorage.getItem('user')) {
         setAuthChecked(true);
         return;
       }
@@ -66,7 +66,6 @@ export default function App() {
         setUser(res.data.user);
         localStorage.setItem('user', JSON.stringify(res.data.user));
       } catch (error) {
-        localStorage.removeItem('token');
         localStorage.removeItem('user');
         setUser(null);
       } finally {
@@ -101,14 +100,14 @@ export default function App() {
 
   // Auth Handlers
   const handleLoginSuccess = (data) => {
-    localStorage.setItem('token', data.token);
+    // El token viaja en una cookie httpOnly: no se guarda en localStorage
     localStorage.setItem('user', JSON.stringify(data.user));
     setUser(data.user);
     setSidebarTab('cuenta'); // switch to profile view
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
+    axios.post(`${getApiUrl()}/api/auth/logout`).catch(() => {}); // el backend borra la cookie
     localStorage.removeItem('user');
     setUser(null);
     setSidebarTab('cuenta');

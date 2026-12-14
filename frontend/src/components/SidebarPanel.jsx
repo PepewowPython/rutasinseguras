@@ -70,16 +70,11 @@ export default function SidebarPanel({
     if (!newContactName || !newContactPhone) return;
 
     try {
-      const token = localStorage.getItem('token');
       const updatedContacts = [...(user.contacts || []), { name: newContactName, phone: newContactPhone }];
       
-      const res = await axios.post(
-        `${getApiUrl()}/api/auth/contacts`, 
-        { contacts: updatedContacts },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const res = await axios.post(`${getApiUrl()}/api/auth/contacts`, { contacts: updatedContacts });
       
-      onLoginSuccess({ token, user: { ...user, contacts: res.data.contacts } });
+      onLoginSuccess({ user: { ...user, contacts: res.data.contacts } });
       setNewContactName('');
       setNewContactPhone('');
     } catch (err) {
@@ -90,16 +85,11 @@ export default function SidebarPanel({
   // Contact delete
   const handleDeleteContact = async (indexToDelete) => {
     try {
-      const token = localStorage.getItem('token');
       const updatedContacts = user.contacts.filter((_, idx) => idx !== indexToDelete);
       
-      const res = await axios.post(
-        `${getApiUrl()}/api/auth/contacts`, 
-        { contacts: updatedContacts },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const res = await axios.post(`${getApiUrl()}/api/auth/contacts`, { contacts: updatedContacts });
       
-      onLoginSuccess({ token, user: { ...user, contacts: res.data.contacts } });
+      onLoginSuccess({ user: { ...user, contacts: res.data.contacts } });
     } catch (err) {
       alert('Error al eliminar contacto');
     }

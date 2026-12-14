@@ -8,11 +8,16 @@
   "6": "Licitación de Requerimientos",
   "7": "Detalle Técnico de Tablas",
   "8": "4. Detalle Técnico y Diagramas BPMN por Módulo",
-  "9": "Documentación de Modelado de Procesos de Negocio (BPM / BPMN 2.0)",
+  "9": "mariadb",
   "10": "Práctica Final — Rutas Inseguras",
-  "11": "Diccionario de Base de Datos — Proyecto \"Rutas Inseguras\"",
+  "11": "environment",
   "12": "package.json",
   "13": ".oxlintrc.json",
   "14": "React + Vite",
-  "15": "index.js"
+  "15": "index.js",
+  "16": "pruebas_api.mjs",
+  "17": "3. Pruebas de API (automatizadas): detalle",
+  "18": "store.js",
+  "19": "loadUserFromToken",
+  "20": "analyzeRoute"
 }

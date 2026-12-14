@@ -169,8 +169,32 @@ r = await http('GET', '/api/zones', { origin: BASE });
 check('CORS: el origen propio sí está permitido', r.headers.get('access-control-allow-origin') === BASE);
 r = await http('POST', '/api/dev/test-user', { body: {} });
 check('Endpoint de desarrollo /api/dev/test-user deshabilitado → 404', r.status === 404);
+r = await http('GET', '/api/zones');
+check('Cabecera X-Powered-By oculta', !r.headers.get('x-powered-by'));
+check('Content-Security-Policy y X-Content-Type-Options presentes', !!r.headers.get('content-security-policy') && r.headers.get('x-content-type-options') === 'nosniff');
+r = await http('POST', '/api/incidents', { body: { title: 'x', type: 'Hurto', latitude: 6.2, longitude: -75.5 }, origin: 'http://sitio-malicioso.example' });
+check('Escritura desde un origen no autorizado → 403 (defensa CSRF)', r.status === 403);
+
+titulo('6b. Contactos de confianza y sesión por cookie');
 r = await http('POST', '/api/auth/contacts', { token: tokenCiudadano, body: { contacts: [{ name: 'Mamá', phone: '3000000000' }] } });
-check('Contactos con MariaDB → 501 (limitación conocida, aún no implementado)', r.status === 501);
+check('Guardar contactos → 200', r.status === 200, `status ${r.status}`);
+r = await http('GET', '/api/auth/me', { token: tokenCiudadano });
+check('Los contactos persisten y se devuelven en /me', r.status === 200 && r.json?.user?.contacts?.[0]?.name === 'Mamá');
+r = await http('POST', '/api/auth/contacts', { token: tokenCiudadano, body: { contacts: [{ name: '', phone: '' }] } });
+check('Contacto sin nombre/teléfono → 400', r.status === 400);
+r = await http('POST', '/api/auth/contacts', { token: tokenCiudadano, body: { contacts: [] } });
+check('Vaciar contactos → 200', r.status === 200);
+{
+  const lr = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'prueba_inexistente@test.local', password: 'ClaveIncorrecta123' }) });
+  check('Login fallido no crea cookie de sesión', !lr.headers.get('set-cookie'));
+  const ok = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'moderador@rutasinseguras.com', password: PASS }) });
+  const ck = ok.headers.get('set-cookie') || '';
+  check('Login correcto crea cookie httpOnly + SameSite=Strict', /ri_token=/.test(ck) && /HttpOnly/i.test(ck) && /SameSite=Strict/i.test(ck), ck.slice(0, 60));
+  const me = await fetch(`${BASE}/api/auth/me`, { headers: { cookie: ck.split(';')[0] } });
+  check('La cookie autentica /api/auth/me sin cabecera Authorization → 200', me.status === 200);
+  const lo = await fetch(`${BASE}/api/auth/logout`, { method: 'POST' });
+  check('Logout borra la cookie', /ri_token=;/.test(lo.headers.get('set-cookie') || ''));
+}
 
 if (RATE) {
   titulo('7. Límite de intentos (fuerza bruta)');

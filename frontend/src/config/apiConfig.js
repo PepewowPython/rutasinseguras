@@ -4,7 +4,9 @@
 
 const API_SERVER = {
   name: 'Medellín, Colombia',
-  url: 'http://localhost:5000',
+  // Vacío = misma origen (el backend sirve el frontend; en desarrollo Vite redirige /api al backend).
+  // Para una API en otro dominio, define VITE_API_URL al compilar.
+  url: (import.meta.env.VITE_API_URL || '').replace(/\/$/, ''),
   region: 'CO',
   flag: '🇨🇴'
 };

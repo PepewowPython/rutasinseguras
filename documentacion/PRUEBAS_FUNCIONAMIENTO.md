@@ -1,15 +1,15 @@
 # 🧪 Pruebas de funcionamiento
 
-**Fecha:** 14/12/2026 · **Entorno:** Docker Compose (app Node 22 + MariaDB 11) · **Versión probada:** commit `549795c` más la corrección del punto 4.
+**Fecha:** 14/12/2026 · **Entorno:** Docker Compose (app Node 22 + MariaDB 11) · **Versión probada:** commit `549795c` + corrección del login (§4) + las 8 correcciones de la sección 5.
 
 ## 1. Resumen
 | Tipo de prueba | Casos | Resultado |
 |---|---|---|
-| API y reglas de negocio (automatizada, `pruebas/pruebas_api.mjs`) | 67 | ✅ 67 correctas, 0 fallidas |
+| API y reglas de negocio (automatizada, `pruebas/pruebas_api.mjs`) | 77 | ✅ 77 correctas, 0 fallidas (incluye límite de intentos) |
 | Base de datos MariaDB (manual) | 4 | ✅ |
 | Interfaz web en navegador (manual) | 10 | ✅ (tras corregir 1 error) |
 
-Se encontró y corrigió **1 error real** (sección 4) y se registraron **observaciones** de mejora (sección 5).
+Se encontró y corrigió **1 error real** (sección 4) y se corrigieron las **8 observaciones** de mejora (sección 5). La primera ronda fue de 67 casos; tras las correcciones se sustituyó el caso «contactos → 501» y se añadieron 11 casos nuevos (cabeceras, CSRF, contactos persistentes y cookie httpOnly).
 
 ## 2. Cómo ejecutarlas
 ```bash
@@ -24,7 +24,8 @@ La prueba crea usuarios `prueba_xxxx@test.local`; para borrarlos:
 docker compose exec mariadb mariadb -u rutas_user -p rutas_inseguras_db \
   -e "DELETE FROM usuarios WHERE correo LIKE 'prueba\_%@test.local';"
 ```
-La prueba de incidentes escribe en `backend/db.json` (los crea y los elimina); revisa `git status` después.
+Los incidentes de prueba se guardan ahora en MariaDB (la prueba los crea y los elimina). Si una ejecución se interrumpe, bórralos con `DELETE FROM incidentes WHERE reportado_por LIKE 'Prueba%';`.
+Bases de datos creadas con la versión anterior del esquema: aplica antes `database/migracion_001_modulos.sql`.
 
 ## 3. Pruebas de API (automatizadas): detalle
 
@@ -110,13 +111,27 @@ La prueba de incidentes escribe en `backend/db.json` (los crea y los elimina); r
 | 3 | Devuelve nivel de seguridad y recomendación | ✅ Correcto |
 | 4 | Sin destino → 400 | ✅ Correcto |
 
-### 6. Seguridad HTTP y configuración (4/4)
+### 6. Seguridad HTTP y configuración (7/7)
 | # | Caso | Resultado |
 |---|---|---|
 | 1 | CORS: origen no autorizado no recibe Access-Control-Allow-Origin | ✅ Correcto |
 | 2 | CORS: el origen propio sí está permitido | ✅ Correcto |
 | 3 | Endpoint de desarrollo /api/dev/test-user deshabilitado → 404 | ✅ Correcto |
-| 4 | Contactos con MariaDB → 501 (limitación conocida, aún no implementado) | ✅ Correcto |
+| 4 | Cabecera X-Powered-By oculta | ✅ Correcto |
+| 5 | Content-Security-Policy y X-Content-Type-Options presentes | ✅ Correcto |
+| 6 | Escritura desde un origen no autorizado → 403 (defensa CSRF) | ✅ Correcto |
+
+### 6b. Contactos de confianza y sesión por cookie (8/8)
+| # | Caso | Resultado |
+|---|---|---|
+| 1 | Guardar contactos → 200 (antes 501) | ✅ Correcto |
+| 2 | Los contactos persisten en MariaDB y se devuelven en /me | ✅ Correcto |
+| 3 | Contacto sin nombre/teléfono → 400 | ✅ Correcto |
+| 4 | Vaciar contactos → 200 | ✅ Correcto |
+| 5 | Login fallido no crea cookie de sesión | ✅ Correcto |
+| 6 | Login correcto crea cookie httpOnly + SameSite=Strict | ✅ Correcto |
+| 7 | La cookie autentica /api/auth/me sin cabecera Authorization | ✅ Correcto |
+| 8 | Logout borra la cookie | ✅ Correcto |
 
 ### 7. Límite de intentos (fuerza bruta) (1/1)
 | # | Caso | Resultado |
@@ -142,14 +157,16 @@ La prueba de incidentes escribe en `backend/db.json` (los crea y los elimina); r
 - **Causa:** `frontend/src/components/SidebarPanel.jsx` usaba `getApiUrl()` sin importarlo (error presente desde el commit inicial `df37d55`). Afectaba login, registro y contactos de confianza.
 - **Corrección:** `import { getApiUrl } from '../config/apiConfig';`. Verificado en el navegador tras reconstruir la imagen.
 
-## 5. Observaciones y mejoras recomendadas (no bloqueantes)
-| # | Observación | Recomendación |
+## 5. Observaciones y su corrección (8/8 resueltas)
+| # | Observación | Corrección aplicada |
 |---|---|---|
-| 1 | La respuesta incluye `X-Powered-By: Express` y no hay cabeceras de seguridad (CSP, X-Frame-Options, etc.) | Agregar `helmet` y `app.disable('x-powered-by')` |
-| 2 | El límite de intentos cuenta también los inicios de sesión correctos (10 por IP cada 15 min) y es en memoria | Contar solo los fallidos y usar un almacén compartido si hay varias instancias |
-| 3 | Botón «Reportar Inseguridad» (variante *ghost*, verde sobre fondo Navy) tiene contraste ≈ 3:1, por debajo del 4.5:1 que exige el propio manual | Usar texto/borde claro en la variante ghost dentro de la barra de navegación |
-| 4 | Contactos de confianza con MariaDB responde 501 (no implementado); incidentes, moderación y administración aún usan `db.json` | Migrar esos módulos a MariaDB (las tablas ya existen) |
-| 5 | `/api/admin/users` lista los usuarios de `db.json`, no los de MariaDB | Unificar la fuente de datos al migrar |
-| 6 | El JWT se guarda en `localStorage` | Valorar cookies `httpOnly` |
-| 7 | El frontend apunta fijo a `http://localhost:5000` | Usar URL relativa o variable de entorno de build |
-| 8 | `npm audit` reporta 8 vulnerabilidades altas en dependencias de desarrollo del frontend (nanoid, postcss) | Revisar con `npm audit fix` |
+| 1 | `X-Powered-By: Express` y sin cabeceras de seguridad | `helmet` + `app.disable('x-powered-by')` + Content-Security-Policy (solo `self`, Leaflet/unpkg, OSM y Google Fonts) |
+| 2 | El límite de intentos contaba también los logins correctos | En el login solo cuentan los intentos **fallidos**; el registro sigue contando todos. Limpieza periódica de la tabla en memoria. Con varias instancias hay que usar un almacén compartido (p. ej. Redis) |
+| 3 | Botón *ghost* verde sobre Navy con contraste ≈ 3:1 | En la barra de navegación usa texto y borde blancos (contraste > 12:1) |
+| 4 | Contactos con MariaDB → 501 | Implementados sobre `contactos_confianza` (nueva capa `backend/store.js`) |
+| 5 | Incidentes, moderación, zonas y administración usaban `db.json` | Todo usa MariaDB cuando está disponible (`incidentes`, `moderacion_reportes`, `reportes`, `zonas_riesgo`, `usuarios`/`roles`); `db.json` queda solo como modo demo sin base de datos. Esquema ampliado y script `database/migracion_001_modulos.sql` |
+| 6 | JWT en `localStorage` | Cookie `ri_token` **httpOnly + SameSite=Strict** (`Secure` con `COOKIE_SECURE=true` bajo HTTPS), endpoint `/api/auth/logout` y defensa CSRF por comprobación de origen. `localStorage` solo guarda el nombre/rol para la interfaz. Se mantiene `Authorization: Bearer` para clientes de API |
+| 7 | Frontend fijo a `http://localhost:5000` | URL relativa por defecto (`VITE_API_URL` opcional) y proxy `/api` en Vite para desarrollo |
+| 8 | `npm audit`: 8 vulnerabilidades altas (frontend) | `npm audit fix` en frontend y backend → **0 vulnerabilidades** en ambos |
+
+Además: `README.md` ya no publica una contraseña de ejemplo, el mensaje de error de `/api/routes` no expone detalles internos y el grafo de conocimiento (`graphify-out/`) se regeneró.

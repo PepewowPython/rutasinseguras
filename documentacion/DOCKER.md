@@ -69,3 +69,18 @@ cambia estas contraseñas desde el panel de administración o directamente en la
   la misma máquina, o ajusta esa URL si publicas la app en otro dominio.
 - Si el puerto 3307 o 5000 está ocupado, cambia el puerto de la izquierda en `docker-compose.yml`.
 - `/api/dev/test-user` está desactivado (`NODE_ENV=production`).
+
+## Variables de seguridad adicionales
+| Variable | Uso |
+|---|---|
+| `COOKIE_SECURE=true` | Marca la cookie de sesión como `Secure`; activar cuando se sirva por HTTPS |
+| `TRUST_PROXY=true` | Si hay un proxy inverso delante, para que el límite de intentos vea la IP real |
+| `CORS_ORIGIN` | Orígenes permitidos (coma). También se usa como defensa CSRF |
+| `VITE_API_URL` | (build del frontend) URL de la API si no se sirve desde el mismo origen |
+
+## Actualizar una base ya creada
+Si la base se creó con una versión anterior del esquema, aplica una sola vez:
+```bash
+set -a && . ./.env && set +a
+docker compose exec -T -e MYSQL_PWD="$DB_ROOT_PASSWORD" mariadb mariadb -u root < database/migracion_001_modulos.sql
+```

@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import axios from 'axios';
@@ -10,6 +11,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mysql from 'mysql2/promise';
 import crypto from 'crypto';
+import { createStore, statusFromDb } from './store.js';
 
 dotenv.config();
 
@@ -82,12 +84,12 @@ await initMariaDB();
 
 function mapUserRow(row) {
   return {
-    id: row.id_usuario ?? row.id,
+    id: String(row.id_usuario ?? row.id),
     name: row.nombre ?? row.name,
     email: row.correo ?? row.email,
     phone: row.telefono ?? '',
     role: row.nombre_rol ?? row.role ?? 'Usuario Ciudadano',
-    status: row.estado ?? row.status ?? 'activo',
+    status: row.estado !== undefined ? statusFromDb(row.estado) : (row.status ?? 'activo'),
     contacts: []
   };
 }
@@ -144,10 +146,44 @@ async function createUserMaria({ name, email, password, phone }) {
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : process.env.TRUST_PROXY);
+
+// Cabeceras de seguridad + Content-Security-Policy (Leaflet, OSM y Google Fonts son los únicos orígenes externos)
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'default-src': ["'self'"],
+      'script-src': ["'self'", 'https://unpkg.com'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://fonts.googleapis.com'],
+      'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
+      'img-src': ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://unpkg.com'],
+      'connect-src': ["'self'"],
+      'object-src': ["'none'"],
+      'frame-ancestors': ["'none'"],
+      'base-uri': ["'self'"],
+      'form-action': ["'self'"],
+      'upgrade-insecure-requests': null
+    }
+  },
+  crossOriginEmbedderPolicy: false
+}));
+
 // CORS restringido: solo orígenes listados en CORS_ORIGIN (separados por coma)
 const ORIGENES_PERMITIDOS = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:5000')
   .split(',').map(o => o.trim()).filter(Boolean);
-app.use(cors({ origin: (origin, cb) => cb(null, !origin || ORIGENES_PERMITIDOS.includes(origin)) }));
+app.use(cors({ origin: (origin, cb) => cb(null, !origin || ORIGENES_PERMITIDOS.includes(origin)), credentials: true }));
+// Defensa CSRF adicional (la cookie ya es SameSite=Strict): las peticiones que modifican datos
+// desde un navegador deben venir de un origen permitido.
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin && !ORIGENES_PERMITIDOS.includes(origin)) {
+    return res.status(403).json({ error: 'Origen no permitido' });
+  }
+  next();
+});
 app.use(express.json());
 app.use(morgan('dev'));
 
@@ -167,6 +203,30 @@ async function writeDB(data) {
   await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
 }
 
+// Capa de datos (MariaDB si está disponible; si no, db.json)
+const store = createStore({ getPool: () => mariaDbPool, isReady: () => mariaDbReady, readDB, writeDB });
+
+// Cookie de sesión httpOnly (el token no es accesible desde JavaScript del navegador)
+const COOKIE_NAME = 'ri_token';
+function readCookie(req, name) {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+function setAuthCookie(res, token) {
+  res.cookie(COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.COOKIE_SECURE === 'true', // activar en despliegues con HTTPS
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: '/'
+  });
+}
+
 // ==========================================
 // AUTH MIDDLEWARE (JWT + RBAC)
 // ==========================================
@@ -180,7 +240,7 @@ async function loadUserFromToken(decoded) {
   if (decoded.src === 'mariadb') {
     if (!mariaDbReady) return null;
     const row = await findUserByIdMaria(decoded.userId);
-    return row ? mapUserRow(row) : null;
+    return row ? { ...mapUserRow(row), contacts: await store.getContacts(row.id_usuario) } : null;
   }
   const db = await readDB();
   const user = db.users.find(u => String(u.id) === String(decoded.userId));
@@ -191,8 +251,9 @@ async function loadUserFromToken(decoded) {
 
 async function resolveUser(req) {
   const authHeader = req.headers.authorization || '';
-  const [scheme, token] = authHeader.split(' ');
-  if (scheme !== 'Bearer' || !token) return { error: 'No autorizado', code: 401 };
+  const [scheme, bearer] = authHeader.split(' ');
+  const token = (scheme === 'Bearer' && bearer) ? bearer : readCookie(req, COOKIE_NAME);
+  if (!token) return { error: 'No autorizado', code: 401 };
 
   let decoded;
   try {
@@ -223,7 +284,7 @@ async function requireAuth(req, res, next) {
 // Si hay token válido lo usa; si no, continúa como anónimo
 async function optionalAuth(req, res, next) {
   try {
-    if (req.headers.authorization) {
+    if (req.headers.authorization || req.headers.cookie) {
       const result = await resolveUser(req);
       if (result.user) req.user = result.user;
     }
@@ -240,20 +301,31 @@ function requireRole(...allowedRoles) {
   };
 }
 
-// Límite de intentos por IP (en memoria) para login/registro: 10 intentos cada 15 minutos
+// Límite de intentos por IP (en memoria; con varias instancias usar un almacén compartido como Redis).
+// En el login solo cuentan los intentos FALLIDOS (los correctos no consumen cupo ni lo reinician).
+const VENTANA_INTENTOS_MS = 15 * 60 * 1000;
 const intentos = new Map();
-function limitarIntentos(clave, max = 10, ventanaMs = 15 * 60 * 1000) {
+setInterval(() => {
+  const ahora = Date.now();
+  for (const [k, v] of intentos) if (ahora - v.inicio > VENTANA_INTENTOS_MS) intentos.delete(k);
+}, 60 * 1000).unref();
+
+function limitarIntentos(clave, { max = 10, soloFallidos = false } = {}) {
   return (req, res, next) => {
     const id = `${clave}:${req.ip}`;
     const ahora = Date.now();
-    const registro = intentos.get(id);
-    if (!registro || ahora - registro.inicio > ventanaMs) {
-      intentos.set(id, { inicio: ahora, cuenta: 1 });
-      return next();
+    let registro = intentos.get(id);
+    if (!registro || ahora - registro.inicio > VENTANA_INTENTOS_MS) {
+      registro = { inicio: ahora, cuenta: 0 };
+      intentos.set(id, registro);
     }
-    registro.cuenta += 1;
-    if (registro.cuenta > max) {
+    if (registro.cuenta >= max) {
       return res.status(429).json({ error: 'Demasiados intentos. Intenta más tarde.' });
+    }
+    if (soloFallidos) {
+      res.on('finish', () => { if (res.statusCode >= 400 && res.statusCode !== 429) registro.cuenta += 1; });
+    } else {
+      registro.cuenta += 1;
     }
     next();
   };
@@ -304,6 +376,7 @@ app.post('/api/auth/register', limitarIntentos('register'), async (req, res) => 
 
       const user = mapUserRow(created);
       const token = signToken(user.id, 'mariadb');
+      setAuthCookie(res, token);
       return res.status(201).json({ token, user });
     }
 
@@ -329,6 +402,8 @@ app.post('/api/auth/register', limitarIntentos('register'), async (req, res) => 
     await writeDB(db);
 
     const token = signToken(newUser.id, 'json');
+
+    setAuthCookie(res, token);
     const { password: _, ...userWithoutPassword } = newUser;
     res.status(201).json({ token, user: userWithoutPassword });
   } catch (err) {
@@ -336,7 +411,7 @@ app.post('/api/auth/register', limitarIntentos('register'), async (req, res) => 
   }
 });
 
-app.post('/api/auth/login', limitarIntentos('login'), async (req, res) => {
+app.post('/api/auth/login', limitarIntentos('login', { soloFallidos: true }), async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -354,11 +429,12 @@ app.post('/api/auth/login', limitarIntentos('login'), async (req, res) => {
         return res.status(400).json({ error: 'Credenciales inválidas' });
       }
 
-      const user = mapUserRow(userRow);
+      const user = { ...mapUserRow(userRow), contacts: await store.getContacts(userRow.id_usuario) };
       if (user.status === 'suspendido') {
         return res.status(403).json({ error: 'Tu cuenta está suspendida. Contacta al administrador.' });
       }
       const token = signToken(user.id, 'mariadb');
+      setAuthCookie(res, token);
       return res.json({ token, user });
     }
 
@@ -378,6 +454,8 @@ app.post('/api/auth/login', limitarIntentos('login'), async (req, res) => {
     }
 
     const token = signToken(user.id, 'json');
+
+    setAuthCookie(res, token);
     const { password: _, ...userWithoutPassword } = user;
     res.json({ token, user: { role: ROLES.CITIZEN, status: 'activo', ...userWithoutPassword } });
   } catch (err) {
@@ -385,15 +463,21 @@ app.post('/api/auth/login', limitarIntentos('login'), async (req, res) => {
   }
 });
 
+// Cierra la sesión: borra la cookie httpOnly
+app.post('/api/auth/logout', (req, res) => {
+  res.clearCookie(COOKIE_NAME, { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/' });
+  res.json({ success: true });
+});
+
 // Sesión actual: el frontend la usa para validar el token y obtener el rol real
 app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
-// Get/update contacts
+// Actualizar contactos de confianza (MariaDB o db.json)
 app.post('/api/auth/contacts', requireAuth, async (req, res) => {
   try {
-    const { contacts } = req.body; // array of {name, phone}
+    const { contacts } = req.body; // array of {name, phone, relacion?}
     if (!Array.isArray(contacts) || contacts.length > 20) {
       return res.status(400).json({ error: 'El formato de contactos debe ser un array (máximo 20)' });
     }
@@ -402,19 +486,13 @@ app.post('/api/auth/contacts', requireAuth, async (req, res) => {
       phone: String(c?.phone ?? '').slice(0, 20),
       ...(c?.relacion ? { relacion: String(c.relacion).slice(0, 50) } : {})
     }));
-
-    if (req.authSource === 'mariadb') {
-      return res.status(501).json({ error: 'Contactos de confianza aún no implementados en MariaDB' });
+    if (cleanContacts.some(c => !c.name || !c.phone)) {
+      return res.status(400).json({ error: 'Cada contacto requiere nombre y teléfono' });
     }
 
-    const db = await readDB();
-    const userIdx = db.users.findIndex(u => String(u.id) === String(req.user.id));
-    if (userIdx === -1) return res.status(404).json({ error: 'Usuario no encontrado' });
-
-    db.users[userIdx].contacts = cleanContacts;
-    await writeDB(db);
-
-    res.json({ success: true, contacts: db.users[userIdx].contacts });
+    const saved = await store.setContacts(req.user.id, cleanContacts);
+    if (saved === null) return res.status(404).json({ error: 'Usuario no encontrado' });
+    res.json({ success: true, contacts: saved });
   } catch (err) {
     res.status(500).json({ error: 'Error al guardar contactos' });
   }
@@ -498,7 +576,6 @@ app.post('/api/dev/test-user', async (req, res) => {
 
 app.get('/api/incidents', optionalAuth, async (req, res) => {
   try {
-    const db = await readDB();
     const { status, all } = req.query;
 
     // Ver incidentes no aprobados (pendientes/rechazados) requiere rol de staff
@@ -509,15 +586,15 @@ app.get('/api/incidents', optionalAuth, async (req, res) => {
       if (!isStaff) return res.status(403).json({ error: 'No tienes permisos para esta acción' });
     }
 
+    const incidents = await store.listIncidents();
     if (all === 'true') {
-      return res.json(db.incidents);
+      return res.json(incidents);
     }
     if (status) {
-      return res.json(db.incidents.filter(i => i.status === status));
+      return res.json(incidents.filter(i => i.status === status));
     }
-    // Default for citizen view: approved or legacy un-statused incidents
-    const publicIncidents = db.incidents.filter(i => !i.status || i.status === 'aprobado');
-    res.json(publicIncidents);
+    // Vista ciudadana: incidentes aprobados (o antiguos sin estado)
+    res.json(incidents.filter(i => !i.status || i.status === 'aprobado'));
   } catch (err) {
     res.status(500).json({ error: 'Error al obtener incidentes' });
   }
@@ -541,24 +618,16 @@ app.post('/api/incidents', optionalAuth, async (req, res) => {
       ? (reportedBy === 'Anónimo' ? 'Anónimo' : req.user.name)
       : 'Anónimo';
 
-    const db = await readDB();
-    const newIncident = {
-      id: `inc-${Date.now()}`,
+    const newIncident = await store.createIncident({
       title: String(title).slice(0, 150),
       type: String(type).slice(0, 50),
       description: String(description || '').slice(0, 2000),
       latitude: lat,
       longitude: lng,
       ubicacion: ubicacion ? String(ubicacion).slice(0, 200) : `Lat ${lat.toFixed(4)}, Lng ${lng.toFixed(4)}`,
-      date: new Date().toISOString(),
       reportedBy: author,
-      reporterId: req.user ? String(req.user.id) : null,
-      status: 'pendiente', // Siempre a la cola de moderación
-      notes: 'Pendiente de moderación comunitaria'
-    };
-
-    db.incidents.push(newIncident);
-    await writeDB(db);
+      reporterId: req.user ? String(req.user.id) : null
+    });
 
     res.status(201).json(newIncident);
   } catch (err) {
@@ -568,8 +637,7 @@ app.post('/api/incidents', optionalAuth, async (req, res) => {
 
 app.get('/api/zones', async (req, res) => {
   try {
-    const db = await readDB();
-    res.json(db.zones);
+    res.json(await store.listZones());
   } catch (err) {
     res.status(500).json({ error: 'Error al obtener zonas de riesgo' });
   }
@@ -581,9 +649,7 @@ app.get('/api/zones', async (req, res) => {
 
 app.get('/api/admin/users', requireAuth, requireRole(ROLES.ADMIN), async (req, res) => {
   try {
-    const db = await readDB();
-    const safeUsers = db.users.map(({ password, ...u }) => u);
-    res.json(safeUsers);
+    res.json(await store.listUsers());
   } catch (err) {
     res.status(500).json({ error: 'Error al obtener lista de usuarios' });
   }
@@ -605,20 +671,16 @@ app.patch('/api/admin/users/:id', requireAuth, requireRole(ROLES.ADMIN), async (
       return res.status(400).json({ error: 'No puedes quitarte el rol de administrador ni suspender tu propia cuenta' });
     }
 
-    const db = await readDB();
-    const userIdx = db.users.findIndex(u => u.id === String(id));
-    if (userIdx === -1) {
+    const updated = await store.updateUser(id, {
+      role,
+      status,
+      name: name ? String(name).slice(0, 100) : undefined,
+      phone: phone !== undefined ? String(phone).slice(0, 20) : undefined
+    });
+    if (!updated) {
       return res.status(404).json({ error: 'Usuario no encontrado' });
     }
-
-    if (role) db.users[userIdx].role = role;
-    if (status) db.users[userIdx].status = status;
-    if (name) db.users[userIdx].name = String(name).slice(0, 100);
-    if (phone !== undefined) db.users[userIdx].phone = String(phone).slice(0, 20);
-
-    await writeDB(db);
-    const { password, ...updatedUser } = db.users[userIdx];
-    res.json(updatedUser);
+    res.json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Error al actualizar usuario' });
   }
@@ -630,13 +692,13 @@ app.delete('/api/admin/users/:id', requireAuth, requireRole(ROLES.ADMIN), async 
     if (String(id) === String(req.user.id)) {
       return res.status(400).json({ error: 'No puedes eliminar tu propia cuenta' });
     }
-    const db = await readDB();
-    const initialLen = db.users.length;
-    db.users = db.users.filter(u => u.id !== String(id));
-    if (db.users.length === initialLen) {
+    const result = await store.deleteUser(id);
+    if (result === 'notfound') {
       return res.status(404).json({ error: 'Usuario no encontrado' });
     }
-    await writeDB(db);
+    if (result === 'inuse') {
+      return res.status(409).json({ error: 'No se puede eliminar: el usuario tiene moderaciones registradas. Suspéndelo en su lugar.' });
+    }
     res.json({ message: 'Usuario eliminado exitosamente' });
   } catch (err) {
     res.status(500).json({ error: 'Error al eliminar usuario' });
@@ -649,8 +711,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireRole(ROLES.ADMIN), async 
 
 app.get('/api/moderator/incidents', requireAuth, requireRole(ROLES.MODERATOR), async (req, res) => {
   try {
-    const db = await readDB();
-    res.json(db.incidents);
+    res.json(await store.listIncidents());
   } catch (err) {
     res.status(500).json({ error: 'Error al cargar cola de moderación' });
   }
@@ -663,27 +724,27 @@ app.patch('/api/moderator/incidents/:id', requireAuth, requireRole(ROLES.MODERAT
     if (status !== undefined && !VALID_INCIDENT_STATUS.includes(status)) {
       return res.status(400).json({ error: 'Estado de incidente inválido' });
     }
-    const db = await readDB();
-    const incIdx = db.incidents.findIndex(i => i.id === String(id));
-    if (incIdx === -1) {
+    const lat = latitude ? parseFloat(latitude) : undefined;
+    const lng = longitude ? parseFloat(longitude) : undefined;
+    if ((lat !== undefined && (!Number.isFinite(lat) || lat < -90 || lat > 90)) ||
+        (lng !== undefined && (!Number.isFinite(lng) || lng < -180 || lng > 180))) {
+      return res.status(400).json({ error: 'Coordenadas inválidas' });
+    }
+
+    const updated = await store.updateIncident(id, {
+      title: title ? String(title).slice(0, 150) : undefined,
+      type: type ? String(type).slice(0, 50) : undefined,
+      description: description !== undefined ? String(description).slice(0, 2000) : undefined,
+      latitude: lat,
+      longitude: lng,
+      ubicacion: ubicacion ? String(ubicacion).slice(0, 200) : undefined,
+      status,
+      notes: notes !== undefined ? String(notes).slice(0, 2000) : undefined
+    }, req.user.id);
+    if (!updated) {
       return res.status(404).json({ error: 'Incidente no encontrado' });
     }
-
-    if (title) db.incidents[incIdx].title = title;
-    if (type) db.incidents[incIdx].type = type;
-    if (description !== undefined) db.incidents[incIdx].description = description;
-    if (latitude) db.incidents[incIdx].latitude = parseFloat(latitude);
-    if (longitude) db.incidents[incIdx].longitude = parseFloat(longitude);
-    if (ubicacion) db.incidents[incIdx].ubicacion = ubicacion;
-    if (status) db.incidents[incIdx].status = status;
-    if (notes !== undefined) db.incidents[incIdx].notes = notes;
-    if (status) {
-      db.incidents[incIdx].moderatedBy = String(req.user.id);
-      db.incidents[incIdx].moderatedAt = new Date().toISOString();
-    }
-
-    await writeDB(db);
-    res.json(db.incidents[incIdx]);
+    res.json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Error al moderar incidente' });
   }
@@ -691,14 +752,10 @@ app.patch('/api/moderator/incidents/:id', requireAuth, requireRole(ROLES.MODERAT
 
 app.delete('/api/moderator/incidents/:id', requireAuth, requireRole(ROLES.MODERATOR), async (req, res) => {
   try {
-    const { id } = req.params;
-    const db = await readDB();
-    const initialLen = db.incidents.length;
-    db.incidents = db.incidents.filter(i => i.id !== String(id));
-    if (db.incidents.length === initialLen) {
+    const deleted = await store.deleteIncident(req.params.id);
+    if (!deleted) {
       return res.status(404).json({ error: 'Incidente no encontrado' });
     }
-    await writeDB(db);
     res.json({ message: 'Incidente eliminado por el moderador' });
   } catch (err) {
     res.status(500).json({ error: 'Error al eliminar incidente' });
@@ -711,21 +768,21 @@ app.delete('/api/moderator/incidents/:id', requireAuth, requireRole(ROLES.MODERA
 
 app.get('/api/analytics/metrics', requireAuth, requireRole(ROLES.ANALYST), async (req, res) => {
   try {
-    const db = await readDB();
-    const totalIncidents = db.incidents.length;
-    const approvedIncidents = db.incidents.filter(i => i.status === 'aprobado').length;
-    const pendingIncidents = db.incidents.filter(i => i.status === 'pendiente').length;
-    const rejectedIncidents = db.incidents.filter(i => i.status === 'rechazado').length;
+    const [incidents, zones] = await Promise.all([store.listIncidents(), store.listZones()]);
+    const totalIncidents = incidents.length;
+    const approvedIncidents = incidents.filter(i => i.status === 'aprobado').length;
+    const pendingIncidents = incidents.filter(i => i.status === 'pendiente').length;
+    const rejectedIncidents = incidents.filter(i => i.status === 'rechazado').length;
 
     // Type distribution
     const byType = {};
-    db.incidents.forEach(i => {
+    incidents.forEach(i => {
       byType[i.type] = (byType[i.type] || 0) + 1;
     });
 
     // Hourly distribution
     const hourly = { Mañana: 0, Tarde: 0, Noche: 0, Madrugada: 0 };
-    db.incidents.forEach(i => {
+    incidents.forEach(i => {
       const h = new Date(i.date).getHours();
       if (h >= 6 && h < 12) hourly.Mañana++;
       else if (h >= 12 && h < 18) hourly.Tarde++;
@@ -734,7 +791,7 @@ app.get('/api/analytics/metrics', requireAuth, requireRole(ROLES.ANALYST), async
     });
 
     // Risk Index (Scale 1-10)
-    const riskIndex = (totalIncidents * 1.2 + db.zones.length * 0.8).toFixed(1);
+    const riskIndex = (totalIncidents * 1.2 + zones.length * 0.8).toFixed(1);
 
     res.json({
       totalIncidents,
@@ -746,7 +803,7 @@ app.get('/api/analytics/metrics', requireAuth, requireRole(ROLES.ANALYST), async
       riskIndex: Math.min(parseFloat(riskIndex), 9.5),
       peakHours: '20:00 - 23:00 hrs',
       mostFrequentType: Object.entries(byType).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Hurto',
-      zonesCount: db.zones.length,
+      zonesCount: zones.length,
       calculatedAt: new Date().toISOString()
     });
   } catch (err) {
@@ -934,7 +991,7 @@ app.post('/api/routes', async (req, res) => {
     const destCoords = await addressToCoordinates(destination);
 
     // Get database
-    const db = await readDB();
+    const [incidents, zones] = await Promise.all([store.listIncidents(), store.listZones()]);
     const now = new Date();
     const hour = now.getHours();
     const dayOfWeek = now.getDay();
@@ -958,8 +1015,8 @@ app.post('/api/routes', async (req, res) => {
     const trafficMultiplier = calculateTrafficMultiplier(hour, dayOfWeek);
     
     // Analyze security for both routes
-    const primarySecurity = await analyzeRoute(primaryRoute.coordinates, db.incidents, db.zones);
-    const altSecurity = await analyzeRoute(altRoute.coordinates, db.incidents, db.zones);
+    const primarySecurity = await analyzeRoute(primaryRoute.coordinates, incidents, zones);
+    const altSecurity = await analyzeRoute(altRoute.coordinates, incidents, zones);
 
     // Calculate final times with traffic
     const primaryTime = Math.round(primaryRoute.duration * trafficMultiplier);
@@ -1025,7 +1082,7 @@ app.post('/api/routes', async (req, res) => {
 
   } catch (error) {
     console.error('Route calculation error:', error);
-    res.status(500).json({ error: 'Error al calcular ruta: ' + error.message });
+    res.status(500).json({ error: 'Error al calcular ruta' });
   }
 });
 

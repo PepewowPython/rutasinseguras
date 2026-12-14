@@ -1,25 +1,20 @@
 /**
  * Configuración global de axios:
- * - Adjunta el JWT (Authorization: Bearer) a todas las peticiones hacia nuestra API.
- * - Si la API responde 401 (token inválido/expirado), cierra la sesión local.
+ * - La sesión viaja en una cookie httpOnly (el JWT no es accesible desde JavaScript ni se guarda en localStorage).
+ * - Si la API responde 401 con una sesión activa (token inválido/expirado), cierra la sesión local.
  */
 import axios from 'axios';
 import { getApiUrl } from './apiConfig';
 
 export const AUTH_LOGOUT_EVENT = 'auth:logout';
 
-function isOwnApi(url = '') {
-  return url.startsWith(getApiUrl()) || url.startsWith('/api');
-}
+// Envía la cookie de sesión en las peticiones a nuestra API
+axios.defaults.withCredentials = true;
 
-axios.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token && isOwnApi(config.url) && !config.headers?.Authorization) {
-    config.headers = config.headers || {};
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+function isOwnApi(url = '') {
+  const base = getApiUrl();
+  return url.startsWith('/api') || (base !== '' && url.startsWith(base));
+}
 
 axios.interceptors.response.use(
   (response) => response,
@@ -27,8 +22,8 @@ axios.interceptors.response.use(
     const status = error.response?.status;
     const url = error.config?.url || '';
     const isLoginRequest = url.includes('/api/auth/login') || url.includes('/api/auth/register');
-    if (status === 401 && isOwnApi(url) && !isLoginRequest && localStorage.getItem('token')) {
-      localStorage.removeItem('token');
+    // 'user' solo es una pista de interfaz (nombre/rol visibles); la autoridad es la cookie validada por el backend
+    if (status === 401 && isOwnApi(url) && !isLoginRequest && localStorage.getItem('user')) {
       localStorage.removeItem('user');
       window.dispatchEvent(new Event(AUTH_LOGOUT_EVENT));
     }

@@ -92,6 +92,7 @@ CREATE TABLE zonas_riesgo (
   latitud DECIMAL(10,8) NOT NULL COMMENT 'Latitud centro de la zona',
   longitud DECIMAL(11,8) NOT NULL COMMENT 'Longitud centro de la zona',
   radio_metros INT NOT NULL DEFAULT 500 COMMENT 'Radio de peligro en metros',
+  descripcion TEXT NULL COMMENT 'Descripción operativa de la zona',
   coordenadas TEXT NULL COMMENT 'Geometría JSON/Polígono si aplica',
   fecha_creacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'Fecha de registro inicial'
 ) ENGINE=InnoDB COMMENT='Catálogo de zonas geográficas clasificadas por riesgo';
@@ -115,7 +116,9 @@ CREATE TABLE historial_riesgo (
 -- ------------------------------------------------------------------------------
 CREATE TABLE incidentes (
   id_incidente INT AUTO_INCREMENT PRIMARY KEY COMMENT 'Identificador del reporte de incidente',
-  id_usuario INT NOT NULL COMMENT 'Usuario que reporta el hecho',
+  id_usuario INT NULL COMMENT 'Usuario que reporta el hecho (NULL si el reporte es anónimo)',
+  titulo VARCHAR(150) NOT NULL DEFAULT '' COMMENT 'Título del reporte',
+  reportado_por VARCHAR(100) NULL COMMENT 'Nombre visible del autor (Anónimo si corresponde)',
   tipo_incidente VARCHAR(100) NOT NULL COMMENT 'Categoría (Hurtos, Acoso, Robo a mano armada, etc.)',
   descripcion TEXT NULL COMMENT 'Detalles acontecidos',
   latitud DECIMAL(10,8) NOT NULL COMMENT 'Latitud donde ocurrió',
@@ -123,8 +126,13 @@ CREATE TABLE incidentes (
   ubicacion VARCHAR(255) NOT NULL COMMENT 'Dirección de referencia',
   fecha_reporte DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'Fecha y hora del reporte',
   estado ENUM('pendiente', 'aprobado', 'rechazado') NOT NULL DEFAULT 'pendiente' COMMENT 'Estado del reporte',
+  notas TEXT NULL COMMENT 'Notas de moderación',
+  id_moderador INT NULL COMMENT 'Último moderador que revisó el reporte',
+  fecha_moderacion DATETIME NULL COMMENT 'Fecha de la última moderación',
   CONSTRAINT fk_incidentes_usuarios FOREIGN KEY (id_usuario) 
-    REFERENCES usuarios(id_usuario) ON DELETE CASCADE ON UPDATE CASCADE
+    REFERENCES usuarios(id_usuario) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT fk_incidentes_moderador FOREIGN KEY (id_moderador)
+    REFERENCES usuarios(id_usuario) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB COMMENT='Reportes ciudadanos de incidentes de inseguridad';
 
 -- ------------------------------------------------------------------------------
@@ -288,17 +296,19 @@ INSERT INTO usuarios (id_usuario, nombre, correo, contrasena, telefono, estado, 
 (5, 'Samuel Pérez', 'samuel@ejemplo.com', '$2b$10$.foF8dYANk4LnshgCDQCEebZYFCLRHuJHwJu9rWtnRpvv4Ys0hAKK', '3033333333', 'activo', 3);
 
 -- 3. Zonas de Riesgo en Medellín
-INSERT INTO zonas_riesgo (id_zona, nombre_zona, nivel_riesgo, latitud, longitud, radio_metros) VALUES
-(1, 'Sector Parque de las Luces / San Antonio', 'Alto', 6.24530000, -75.56840000, 600),
-(2, 'Sector Prado Centro Norte', 'Medio', 6.25700000, -75.56500000, 450),
-(3, 'Alrededores Universidad de Antioquia (Noche)', 'Alto', 6.26290000, -75.56840000, 500),
-(4, 'El Poblado - Zona Rosa (Frecuencia de Cosquilleo)', 'Medio', 6.20890000, -75.56780000, 400);
+INSERT INTO zonas_riesgo (id_zona, nombre_zona, nivel_riesgo, latitud, longitud, radio_metros, descripcion) VALUES
+(1, 'Sector Parque de las Luces / San Antonio', 'Alto', 6.24530000, -75.56840000, 600, 'Sector de alta afluencia peatonal y comercial en Medellín. Frecuentes reportes de cosquilleo y hurtos a transeúnte.'),
+(2, 'Sector Prado Centro Norte', 'Medio', 6.25700000, -75.56500000, 450, 'Zona residencial patrimonial con calles solitarias en las noches. Riesgo moderado de hurtos y escaso alumbrado.'),
+(3, 'Alrededores Universidad de Antioquia (Noche)', 'Alto', 6.26290000, -75.56840000, 500, 'Entorno universitario con baja iluminación nocturna y reporte constante de intimidación a peatones y estudiantes.'),
+(4, 'El Poblado - Zona Rosa (Frecuencia de Cosquilleo)', 'Medio', 6.20890000, -75.56780000, 400, 'Zona rosa y gastronómica. Se sugiere precaución en horarios nocturnos debido a modalidades de cosquilleo.'),
+(5, 'Terminal del Norte', 'Medio', 6.27090000, -75.56580000, 250, 'Zona de transporte masivo con paraderos concurridos. Precaución al abordar transporte público tarde en la noche.'),
+(6, 'Parque de Laureles', 'Bajo', 6.24640000, -75.58980000, 150, 'Zona residencial y comercial segura con buena iluminación, cámaras de seguridad y patrullaje policial constante.');
 
 -- 4. Incidentes Reportados
-INSERT INTO incidentes (id_incidente, id_usuario, tipo_incidente, descripcion, latitud, longitud, ubicacion, estado) VALUES
-(1, 3, 'Hurtos de Celulares (Cosquilleo)', 'Robo de teléfono celular a transeúnte mientras esperaba transporte público.', 6.24530000, -75.56840000, 'Parque Berrio / Calle 50', 'aprobado'),
-(2, 4, 'Robo a Mano Armada', 'Sujeto en motocicleta despojó de pertenencias a peatón.', 6.26290000, -75.56840000, 'Calle 67 con Cra 53 - UdeA', 'aprobado'),
-(3, 3, 'Acoso Callejero', 'Reporte de intimidación verbal a grupo de personas en la noche.', 6.20890000, -75.56780000, 'Parque Lleras - El Poblado', 'aprobado');
+INSERT INTO incidentes (id_incidente, id_usuario, titulo, reportado_por, tipo_incidente, descripcion, latitud, longitud, ubicacion, estado) VALUES
+(1, 3, 'Hurtos de Celulares (Cosquilleo)', 'Jean Crespo', 'Hurto', 'Robo de teléfono celular a transeúnte mientras esperaba transporte público.', 6.24530000, -75.56840000, 'Parque Berrio / Calle 50', 'aprobado'),
+(2, 4, 'Robo a Mano Armada', 'Analista Seguridad', 'Hurto', 'Sujeto en motocicleta despojó de pertenencias a peatón.', 6.26290000, -75.56840000, 'Calle 67 con Cra 53 - UdeA', 'aprobado'),
+(3, 3, 'Acoso Callejero', 'Jean Crespo', 'Sospechoso', 'Reporte de intimidación verbal a grupo de personas en la noche.', 6.20890000, -75.56780000, 'Parque Lleras - El Poblado', 'aprobado');
 
 -- 5. Publicación de Reportes Validados
 INSERT INTO reportes (id_reporte, id_incidente, estado) VALUES

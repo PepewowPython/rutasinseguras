@@ -134,7 +134,7 @@ Para probar cada panel específico, puedes iniciar sesión con las siguientes cu
 - 🟣 **Administrador**: `admin@rutasinseguras.com` / contraseña de cuenta admin
 - 🟡 **Moderador**: `moderador@rutasinseguras.com` / contraseña de cuenta moderador
 - 🔵 **Analista de Seguridad**: `analista@rutasinseguras.com` / contraseña de cuenta analista
-- 🟢 **Usuario Ciudadano**: `prueba@gmail.com` / `Prueba123!` (o `jean@ejemplo.com`)
+- 🟢 **Usuario Ciudadano**: `jean@ejemplo.com` (contraseña semilla en `documentacion/CREDENCIALES_LOCALES.md`, local)
 
 ---
 
