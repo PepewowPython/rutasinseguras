@@ -365,7 +365,7 @@ export default function SidebarPanel({
                         style={{ fontSize: '11px' }}
                         onClick={() => {
                           setAuthEmail('jean@ejemplo.com');
-                          setAuthPassword('Prueba123!');
+                          setAuthPassword('');
                           setAuthError('');
                         }}
                       >
@@ -377,7 +377,7 @@ export default function SidebarPanel({
                         style={{ fontSize: '11px' }}
                         onClick={() => {
                           setAuthEmail('moderador@rutasinseguras.com');
-                          setAuthPassword('Prueba123!');
+                          setAuthPassword('');
                           setAuthError('');
                         }}
                       >
@@ -389,7 +389,7 @@ export default function SidebarPanel({
                         style={{ fontSize: '11px' }}
                         onClick={() => {
                           setAuthEmail('analista@rutasinseguras.com');
-                          setAuthPassword('Prueba123!');
+                          setAuthPassword('');
                           setAuthError('');
                         }}
                       >
@@ -401,7 +401,7 @@ export default function SidebarPanel({
                         style={{ fontSize: '11px', backgroundColor: authEmail === 'admin@rutasinseguras.com' ? '#6B21A8' : undefined, color: authEmail === 'admin@rutasinseguras.com' ? 'white' : undefined }}
                         onClick={() => {
                           setAuthEmail('admin@rutasinseguras.com');
-                          setAuthPassword('Prueba123!');
+                          setAuthPassword('');
                           setAuthError('');
                         }}
                       >

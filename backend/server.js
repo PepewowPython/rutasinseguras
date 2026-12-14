@@ -144,7 +144,10 @@ async function createUserMaria({ name, email, password, phone }) {
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
+// CORS restringido: solo orígenes listados en CORS_ORIGIN (separados por coma)
+const ORIGENES_PERMITIDOS = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:5000')
+  .split(',').map(o => o.trim()).filter(Boolean);
+app.use(cors({ origin: (origin, cb) => cb(null, !origin || ORIGENES_PERMITIDOS.includes(origin)) }));
 app.use(express.json());
 app.use(morgan('dev'));
 
@@ -237,6 +240,35 @@ function requireRole(...allowedRoles) {
   };
 }
 
+// Límite de intentos por IP (en memoria) para login/registro: 10 intentos cada 15 minutos
+const intentos = new Map();
+function limitarIntentos(clave, max = 10, ventanaMs = 15 * 60 * 1000) {
+  return (req, res, next) => {
+    const id = `${clave}:${req.ip}`;
+    const ahora = Date.now();
+    const registro = intentos.get(id);
+    if (!registro || ahora - registro.inicio > ventanaMs) {
+      intentos.set(id, { inicio: ahora, cuenta: 1 });
+      return next();
+    }
+    registro.cuenta += 1;
+    if (registro.cuenta > max) {
+      return res.status(429).json({ error: 'Demasiados intentos. Intenta más tarde.' });
+    }
+    next();
+  };
+}
+
+// Validación de correo y contraseña en el registro
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function validarRegistro({ name, email, password }) {
+  if (typeof name !== 'string' || name.trim().length < 2 || name.length > 100) return 'Nombre inválido';
+  if (typeof email !== 'string' || !EMAIL_RE.test(email) || email.length > 254) return 'Correo inválido';
+  if (typeof password !== 'string' || password.length < 8) return 'La contraseña debe tener al menos 8 caracteres';
+  if (Buffer.byteLength(password, 'utf8') > 72) return 'La contraseña no puede superar 72 bytes';
+  return null;
+}
+
 // Author signature
 const AUTHOR = {
   name: 'Jean',
@@ -247,11 +279,15 @@ const AUTHOR = {
 // AUTHENTICATION ENDPOINTS
 // ==========================================
 
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', limitarIntentos('register'), async (req, res) => {
   try {
     const { name, email, password, phone } = req.body;
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Faltan campos obligatorios' });
+    }
+    const errorValidacion = validarRegistro({ name, email, password });
+    if (errorValidacion) {
+      return res.status(400).json({ error: errorValidacion });
     }
 
     if (mariaDbReady) {
@@ -300,7 +336,7 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', limitarIntentos('login'), async (req, res) => {
   try {
     const { email, password } = req.body;
     if (!email || !password) {
@@ -385,15 +421,17 @@ app.post('/api/auth/contacts', requireAuth, async (req, res) => {
 });
 
 // Endpoint de utilidad SOLO para desarrollo
+// Solo se activa con ENABLE_DEV_ROUTES=true y nunca en producción.
+// Si no se envía contraseña, se genera una aleatoria (no hay contraseña fija).
 app.post('/api/dev/test-user', async (req, res) => {
-  if (IS_PRODUCTION) {
+  if (IS_PRODUCTION || process.env.ENABLE_DEV_ROUTES !== 'true') {
     return res.status(404).json({ error: 'No encontrado' });
   }
   try {
     const payload = {
       name: req.body.name || 'Usuario Prueba',
       email: req.body.email || 'prueba@rutasinseguras.com',
-      password: req.body.password || 'Prueba123!',
+      password: req.body.password || crypto.randomBytes(12).toString('base64url'),
       phone: req.body.phone || '3005551234'
     };
 
@@ -800,7 +838,7 @@ async function getRouteFromOSRM(originCoords, destCoords) {
       return null;
     }
 
-    const url = `http://router.project-osrm.org/route/v1/driving/${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}?overview=full&geometries=geojson`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${originCoords[1]},${originCoords[0]};${destCoords[1]},${destCoords[0]}?overview=full&geometries=geojson`;
     const response = await axios.get(url, { timeout: 5000 });
     
     if (response.data && response.data.routes && response.data.routes.length > 0) {

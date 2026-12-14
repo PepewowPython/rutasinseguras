@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Search, User, LogOut, ShieldAlert, Map, ShieldCheck, BarChart2, Settings, Shield } from 'lucide-react';
+import { Search, User, LogOut, ShieldAlert, Map, ShieldCheck, BarChart2, Settings, Shield, Menu, X } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMode, reportMode, onSwitchDemoRole }) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false); // menú hamburguesa en móvil
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useLanguage();
@@ -23,6 +24,16 @@ export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMod
 
   return (
     <nav className="navbar-custom">
+      <button
+        type="button"
+        className="navbar-toggle-custom"
+        aria-label={menuOpen ? 'Cerrar menú' : 'Abrir menú'}
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((v) => !v)}
+      >
+        {menuOpen ? <X size={24} /> : <Menu size={24} />}
+      </button>
+
       <Link to="/" className="navbar-brand-custom">
         <img 
           src="/logos/10_logo_compacto_negativo.png" 
@@ -37,12 +48,16 @@ export default function Navbar({ user, onLogout, onOpenLogin, onTriggerReportMod
           type="text"
           className="search-input"
           placeholder={t.searchPlaceholder}
+          aria-label={t.searchPlaceholder}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
       </form>
 
-      <div className="nav-links-custom">
+      <div
+        className={`nav-links-custom ${menuOpen ? 'open' : ''}`}
+        onClick={(e) => { if (e.target.closest('a')) setMenuOpen(false); }}
+      >
         <Link to="/" className={`nav-link-custom ${location.pathname === '/' ? 'active' : ''}`}>
           <Map size={16} className="me-1 d-inline" /> {t.map}
         </Link>

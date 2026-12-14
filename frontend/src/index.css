@@ -13,9 +13,13 @@
   --text-dark: #111827;
   --text-muted: #6B7280;
   --border-light: #E5E7EB;
+  --border-input: #D1D5DB;
+  --placeholder: #9CA3AF;
+  --shadow-card: 0 1px 3px rgba(0,0,0,0.10), 0 1px 2px rgba(0,0,0,0.06);
+  --shadow-card-hover: 0 4px 12px rgba(0,0,0,0.15);
   
   /* Fonts */
-  --font-title: 'Outfit', sans-serif;
+  --font-title: 'Pliant', 'Outfit', sans-serif;
   --font-body: 'Roboto', sans-serif;
   
   /* Spacing */
@@ -80,13 +84,23 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-title);
   color: var(--navy-primary);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
-h1 { font-size: 2rem; }
-h2 { font-size: 1.5rem; }
-h3 { font-size: 1.125rem; color: var(--maroon-danger); }
-h4 { font-size: 1rem; color: var(--green-success); }
+h1, h2 { letter-spacing: -0.02em; }
+h1 { font-size: 2rem; font-weight: 700; }
+h2 { font-size: 1.5rem; font-weight: 600; }
+h3 { font-size: 1.125rem; font-weight: 500; color: var(--maroon-danger); }
+h4 { font-size: 1rem; font-weight: 500; color: var(--green-success); }
+
+p { max-width: 75ch; }
+small, .caption { font-size: 0.75rem; font-weight: 300; color: var(--text-muted); }
+
+:focus-visible { outline: 2px solid var(--sun-warning); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
 
 /* ==========================================================================
    Splash Screen
@@ -107,9 +121,10 @@ h4 { font-size: 1rem; color: var(--green-success); }
 }
 
 .splash-logo {
-  max-width: 180px;
+  height: 180px;
+  width: auto;
   margin-bottom: 24px;
-  animation: logo-fade-in 1s ease-out forwards;
+  /* el sendero se dibuja dentro del propio SVG (manual 7.3) */
 }
 
 .splash-slogan {
@@ -119,7 +134,7 @@ h4 { font-size: 1rem; color: var(--green-success); }
   color: var(--sun-warning);
   letter-spacing: 0.05em;
   opacity: 0;
-  animation: slogan-fade-in 1.2s ease-out 0.5s forwards;
+  animation: slogan-fade-in 1.2s ease-out 1.2s forwards;
 }
 
 @keyframes logo-fade-in {
@@ -214,6 +229,18 @@ h4 { font-size: 1rem; color: var(--green-success); }
   gap: 20px;
 }
 
+.navbar-toggle-custom {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  color: var(--bg-white);
+  cursor: pointer;
+}
+
 .nav-link-custom {
   color: var(--bg-white);
   text-decoration: none;
@@ -244,7 +271,8 @@ h4 { font-size: 1rem; color: var(--green-success); }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: all 0.2s ease-in-out;
+  min-height: 40px;
+  transition: filter 0.2s ease-in-out, transform 0.1s ease-in-out;
 }
 
 .btn-custom:hover {
@@ -256,19 +284,21 @@ h4 { font-size: 1rem; color: var(--green-success); }
   filter: brightness(0.8);
 }
 
-.btn-custom:focus {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--sun-warning);
+.btn-custom:focus-visible {
+  outline: 2px solid var(--sun-warning);
+  outline-offset: 2px;
 }
 
 .btn-custom-sm {
   padding: 8px 16px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
+  min-height: 32px;
 }
 
 .btn-custom-lg {
   padding: 16px 32px;
-  font-size: 1rem;
+  font-size: 0.875rem;
+  min-height: 48px;
 }
 
 .btn-custom-primary {
@@ -293,12 +323,29 @@ h4 { font-size: 1rem; color: var(--green-success); }
   border: 1px solid var(--green-success);
 }
 
-.btn-custom-disabled {
+.btn-custom-disabled,
+.btn-custom:disabled {
   background-color: var(--text-muted);
+  border-color: var(--text-muted);
   opacity: 0.4;
   color: var(--bg-white);
   cursor: not-allowed;
+  filter: none;
+  transform: none;
 }
+
+/* Estado Loading: spinner a la izquierda, cursor wait */
+.btn-custom-loading { cursor: wait; pointer-events: none; }
+.btn-custom-loading::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+@keyframes btn-spin { to { transform: rotate(360deg); } }
 
 /* ==========================================================================
    App Layout & Map
@@ -364,22 +411,53 @@ h4 { font-size: 1rem; color: var(--green-success); }
   display: block;
 }
 
-.form-input-custom {
+.form-input-custom,
+.form-control:not(.form-control-sm),
+.form-select:not(.form-select-sm) {
   width: 100%;
-  height: 44px;
-  padding: 8px 12px;
+  min-height: 48px;
+  padding: 14px 12px;
   border-radius: 8px;
-  border: 1px solid #D1D5DB;
-  font-size: 0.95rem;
+  border: 1px solid var(--border-input);
+  font-family: var(--font-body);
+  font-size: 1rem;
   outline: none;
   background-color: var(--bg-white);
-  transition: all 0.2s;
+  color: var(--text-dark);
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-.form-input-custom:focus {
-  border-color: var(--navy-primary);
-  box-shadow: 0 0 0 3px rgba(7, 47, 113, 0.15);
+.form-input-custom::placeholder,
+.form-control::placeholder {
+  color: var(--placeholder);
+  font-size: 0.875rem;
 }
+
+/* Foco: borde 2px Navy + halo (se simula el 2px con sombra para no mover el layout) */
+.form-input-custom:focus,
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--navy-primary);
+  box-shadow: 0 0 0 1px var(--navy-primary), 0 0 0 4px rgba(7, 47, 113, 0.15);
+}
+
+.form-input-custom.is-invalid,
+.form-control.is-invalid {
+  border-color: var(--maroon-danger);
+  box-shadow: 0 0 0 1px var(--maroon-danger);
+  background-image: none;
+}
+
+.form-input-custom.is-valid,
+.form-control.is-valid {
+  border-color: var(--green-success);
+  box-shadow: 0 0 0 1px var(--green-success);
+  background-image: none;
+}
+
+.form-help { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
+.form-error { font-size: 0.75rem; color: var(--maroon-danger); margin-top: 4px; }
+.form-error::before { content: '\26A0\00a0'; }
 
 /* ==========================================================================
    Incident & Risk Cards
@@ -389,14 +467,20 @@ h4 { font-size: 1rem; color: var(--green-success); }
   border-radius: 12px;
   padding: var(--space-4);
   margin-bottom: var(--space-4);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.10);
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-light);
   border-left: 4px solid var(--text-muted);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: box-shadow 0.2s;
 }
 
 .incident-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.card {
+  border-radius: 12px;
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-card);
 }
 
 .incident-card.risk-alto {
@@ -422,7 +506,7 @@ h4 { font-size: 1rem; color: var(--green-success); }
 }
 
 .badge-alto { background-color: rgba(132, 5, 5, 0.1); color: var(--maroon-danger); }
-.badge-medio { background-color: rgba(240, 200, 98, 0.15); color: #B38600; }
+.badge-medio { background-color: rgba(240, 200, 98, 0.25); color: #7A5C00; } /* Tuscan Sun oscurecido: contraste AA sobre fondo claro */
 .badge-bajo { background-color: rgba(81, 133, 85, 0.1); color: var(--green-success); }
 
 /* ==========================================================================
@@ -617,16 +701,49 @@ h4 { font-size: 1rem; color: var(--green-success); }
     height: 60%;
   }
   
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.25rem; }
+
+  /* Navbar movil: hamburguesa a la izquierda, logotipo centrado */
   .navbar-custom {
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 12px;
-    padding: 15px;
+    padding: 8px 16px;
   }
-  
+
+  .navbar-toggle-custom { display: inline-flex; }
+
+  .navbar-brand-custom {
+    flex: 1;
+    justify-content: center;
+    margin-right: 44px;
+  }
+
   .search-box-container {
-    width: 100%;
+    order: 3;
+    flex-basis: 100%;
+    max-width: none;
     margin: 0;
   }
+
+  .nav-links-custom {
+    order: 4;
+    flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    display: none;
+    padding-bottom: 8px;
+  }
+
+  .nav-links-custom.open { display: flex; }
+
+  .nav-link-custom { padding: 10px 0; }
+
+  /* CTA a ancho completo en movil; areas tactiles >= 44px */
+  .btn-custom { min-height: 44px; }
+  .btn-custom-lg { width: 100%; }
+  .form-input-custom, .form-control, .form-select { width: 100%; }
   
   .ml-product-item {
     flex-direction: column;

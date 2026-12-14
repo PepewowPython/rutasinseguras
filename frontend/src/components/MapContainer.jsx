@@ -89,7 +89,8 @@ export default function MapContainer({
       L.circle([zone.latitude, zone.longitude], {
         color: zone.color,
         fillColor: zone.color,
-        fillOpacity: 0.2,
+        // Overlays según manual 7.1: alto 0.35, medio 0.35, bajo 0.25
+        fillOpacity: zone.level === 'bajo' ? 0.25 : 0.35,
         radius: zone.radius,
         weight: 1.5
       })
@@ -221,7 +222,7 @@ export default function MapContainer({
       // 1. Draw Safe Route (Navy Solid)
       const safePolyline = L.polyline(routeData.safeRoute, {
         color: '#072F71', // Regal Navy
-        weight: 6,
+        weight: 4, // manual 7.1: línea continua 4px
         opacity: 0.9,
         lineCap: 'round',
         lineJoin: 'round'
@@ -230,7 +231,7 @@ export default function MapContainer({
       // 2. Draw Alternative Route (Green Dashed)
       const altPolyline = L.polyline(routeData.altRoute, {
         color: '#518555', // Sea Green
-        weight: 5,
+        weight: 3, // manual 7.1: línea punteada 3px
         opacity: 0.8,
         dashArray: '8, 12',
         lineCap: 'round',

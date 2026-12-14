@@ -8,7 +8,7 @@ export default function SplashScreen() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setVisible(false);
-    }, 1800); // 1.8s matching animation times
+    }, 2400); // sendero 1.2s + eslogan
 
     return () => clearTimeout(timer);
   }, []);
@@ -18,7 +18,7 @@ export default function SplashScreen() {
   return (
     <div className="splash-container">
       <img 
-        src="/logos/05_logo_monocromatico_blanco.png" 
+        src="/logos/icono_negativo_animado.svg"
         alt="Rutas Inseguras Logo" 
         className="splash-logo"
       />
