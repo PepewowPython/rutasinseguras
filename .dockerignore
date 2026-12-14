@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+frontend/dist
+.git
+.env
+graphify-out
+documentacion
+logos
+*.zip
+*.docx
+npm-debug.log*

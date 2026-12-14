@@ -166,6 +166,16 @@ Las rutas protegidas exigen el encabezado `Authorization: Bearer <token>`. El ro
 
 ---
 
+## 🐳 Docker
+
+```bash
+cp .env.docker.example .env   # y define JWT_SECRET
+docker compose up -d --build   # app en http://localhost:5000 + MariaDB
+```
+Credenciales de MariaDB, usuarios de prueba y detalles en [`documentacion/DOCKER.md`](documentacion/DOCKER.md).
+
+---
+
 ## 📜 Documentación del Proyecto
 
 Toda la documentación técnica se encuentra organizada en las carpetas `documentacion/` y `database/`:

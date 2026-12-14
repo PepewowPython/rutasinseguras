@@ -33,3 +33,6 @@ Thumbs.db
 
 # Cache local de graphify (el grafo en graphify-out/ sí se versiona)
 graphify-out/cache/
+
+# Credenciales locales de prueba
+documentacion/CREDENCIALES_LOCALES.md

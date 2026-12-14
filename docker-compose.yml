@@ -1,0 +1,48 @@
+# Rutas Inseguras: aplicación (Express + React compilado) + MariaDB
+# Uso:  cp .env.docker.example .env   (y cambia JWT_SECRET)  ->  docker compose up -d --build
+services:
+  mariadb:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?define DB_ROOT_PASSWORD en .env}
+      MARIADB_DATABASE: ${DB_NAME:-rutas_inseguras_db}
+      MARIADB_USER: ${DB_USER:-rutas_user}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD en .env}
+    volumes:
+      - db_data:/var/lib/mysql
+      # El script crea el esquema y los datos semilla solo la primera vez (volumen vacío)
+      - ./database/rutas_inseguras_mariadb.sql:/docker-entrypoint-initdb.d/01-rutas_inseguras.sql:ro
+    ports:
+      # Solo accesible desde esta máquina (para clientes como DBeaver o HeidiSQL)
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      JWT_SECRET: ${JWT_SECRET:?define JWT_SECRET en .env (mínimo 32 caracteres)}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5000}
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-rutas_inseguras_db}
+      DB_USER: ${DB_USER:-rutas_user}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5000:5000"
+    volumes:
+      # incidentes, zonas y demás módulos aún usan db.json; se persiste en el host
+      - ./backend/db.json:/app/backend/db.json
+
+volumes:
+  db_data:
