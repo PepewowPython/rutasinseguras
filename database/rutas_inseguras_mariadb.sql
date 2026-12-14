@@ -1,8 +1,8 @@
 -- ==============================================================================
 -- SCRIPT DE BASE DE DATOS MARIADB / MYSQL: RUTAS INSEGURAS
 -- Proyecto: Rutas Inseguras - Movilidad Ciudadana Protegida
--- Versión: 1.0 (Normalizada en Tercera Forma Normal 3FN)
--- Compatible con: MariaDB 10.4+ / MySQL 8.0+
+-- Versión: 2.0 (Normalizada en Tercera Forma Normal 3FN)
+-- Motor objetivo: MySQL 8.x (compatible con MariaDB 10.4+)
 -- Basado en la Matriz de Requerimientos (RF-01 a RF-16 / RI-01 a RI-16)
 -- ==============================================================================
 
@@ -88,7 +88,8 @@ CREATE TABLE alternativas_ruta (
 CREATE TABLE zonas_riesgo (
   id_zona INT AUTO_INCREMENT PRIMARY KEY COMMENT 'Identificador único de la zona peligrosa',
   nombre_zona VARCHAR(150) NOT NULL COMMENT 'Nombre o barrio de la zona',
-  nivel_riesgo ENUM('Bajo', 'Medio', 'Alto') NOT NULL DEFAULT 'Alto' COMMENT 'Nivel de peligro de la zona',
+  nivel_riesgo ENUM('Bajo', 'Medio', 'Alto') NOT NULL DEFAULT 'Alto' COMMENT 'Nivel de peligro vigente (recalculado periódicamente)',
+  nivel_base ENUM('Bajo', 'Medio', 'Alto') NOT NULL DEFAULT 'Alto' COMMENT 'Nivel mínimo fijado por fuentes autorizadas (administrador)',
   latitud DECIMAL(10,8) NOT NULL COMMENT 'Latitud centro de la zona',
   longitud DECIMAL(11,8) NOT NULL COMMENT 'Longitud centro de la zona',
   radio_metros INT NOT NULL DEFAULT 500 COMMENT 'Radio de peligro en metros',
@@ -116,9 +117,8 @@ CREATE TABLE historial_riesgo (
 -- ------------------------------------------------------------------------------
 CREATE TABLE incidentes (
   id_incidente INT AUTO_INCREMENT PRIMARY KEY COMMENT 'Identificador del reporte de incidente',
-  id_usuario INT NULL COMMENT 'Usuario que reporta el hecho (NULL si el reporte es anónimo)',
+  id_usuario INT NULL COMMENT 'Usuario que reporta el hecho (NULL = reporte anónimo; el nombre se obtiene de usuarios)',
   titulo VARCHAR(150) NOT NULL DEFAULT '' COMMENT 'Título del reporte',
-  reportado_por VARCHAR(100) NULL COMMENT 'Nombre visible del autor (Anónimo si corresponde)',
   tipo_incidente VARCHAR(100) NOT NULL COMMENT 'Categoría (Hurtos, Acoso, Robo a mano armada, etc.)',
   descripcion TEXT NULL COMMENT 'Detalles acontecidos',
   latitud DECIMAL(10,8) NOT NULL COMMENT 'Latitud donde ocurrió',
@@ -193,6 +193,7 @@ CREATE TABLE ubicaciones_compartidas (
   id_compartido INT AUTO_INCREMENT PRIMARY KEY COMMENT 'Identificador de sesión compartida',
   id_usuario INT NOT NULL COMMENT 'Usuario que comparte su trayecto',
   id_contacto INT NOT NULL COMMENT 'Contacto receptor autorizado',
+  token_publico VARCHAR(64) NOT NULL UNIQUE COMMENT 'Token secreto del enlace que recibe el contacto autorizado',
   fecha_inicio DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'Inicio de emisión de ubicación',
   fecha_fin DATETIME NULL COMMENT 'Fin de la sesión de monitoreo',
   estado ENUM('activa', 'finalizada') NOT NULL DEFAULT 'activa' COMMENT 'Estado del seguimiento',
@@ -241,6 +242,38 @@ CREATE TABLE estadisticas (
   resultado JSON NOT NULL COMMENT 'Resultado de la analítica en formato JSON'
 ) ENGINE=InnoDB COMMENT='Informes consolidados y métricas de seguridad';
 
+-- ------------------------------------------------------------------------------
+-- 17. TABLA RECUPERACION_CLAVE (RF-01: recuperación de contraseña)
+-- ------------------------------------------------------------------------------
+CREATE TABLE recuperacion_clave (
+  id_recuperacion INT AUTO_INCREMENT PRIMARY KEY COMMENT 'Identificador de la solicitud',
+  id_usuario INT NOT NULL COMMENT 'Usuario que solicita restablecer su contraseña',
+  token_hash CHAR(64) NOT NULL UNIQUE COMMENT 'SHA-256 del token enviado al correo (nunca se guarda en claro)',
+  expira DATETIME NOT NULL COMMENT 'Fecha límite de uso',
+  usado TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = ya utilizado',
+  CONSTRAINT fk_recuperacion_usuarios FOREIGN KEY (id_usuario)
+    REFERENCES usuarios(id_usuario) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB COMMENT='Solicitudes de restablecimiento de contraseña';
+
+-- ------------------------------------------------------------------------------
+-- 18. TABLA CONFIGURACION (RF-15: configuraciones del sistema)
+-- ------------------------------------------------------------------------------
+CREATE TABLE configuracion (
+  clave VARCHAR(60) PRIMARY KEY COMMENT 'Nombre del parámetro',
+  valor VARCHAR(255) NOT NULL COMMENT 'Valor actual',
+  descripcion VARCHAR(255) NULL COMMENT 'Qué controla el parámetro',
+  fecha_actualizacion DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB COMMENT='Parámetros críticos del sistema (solo administradores)';
+
+-- ------------------------------------------------------------------------------
+-- 19. TABLA INTENTOS_ACCESO (límite de intentos compartido entre instancias, RNF-10)
+-- ------------------------------------------------------------------------------
+CREATE TABLE intentos_acceso (
+  clave VARCHAR(120) PRIMARY KEY COMMENT 'Acción + IP',
+  cuenta INT NOT NULL DEFAULT 0 COMMENT 'Intentos dentro de la ventana',
+  inicio DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'Inicio de la ventana'
+) ENGINE=InnoDB COMMENT='Contadores del límite de intentos de login/registro';
+
 -- ==============================================================================
 -- CREACIÓN DE ÍNDICES PARA OPTIMIZACIÓN DE CONSULTAS
 -- ==============================================================================
@@ -250,6 +283,12 @@ CREATE INDEX idx_incidentes_coords ON incidentes(latitud, longitud);
 CREATE INDEX idx_zonas_coords ON zonas_riesgo(latitud, longitud);
 CREATE INDEX idx_rutas_usuario ON rutas(id_usuario);
 CREATE INDEX idx_alertas_usuario ON alertas(id_usuario, estado);
+CREATE INDEX idx_incidentes_fecha ON incidentes(fecha_reporte);
+CREATE INDEX idx_incidentes_estado ON incidentes(estado, fecha_reporte);
+CREATE INDEX idx_rutas_fecha ON rutas(fecha_consulta);
+CREATE INDEX idx_reportes_fecha ON reportes(fecha_publicacion);
+CREATE INDEX idx_ubicaciones_usuario_fecha ON ubicaciones(id_usuario, fecha_hora);
+CREATE INDEX idx_auditoria_fecha ON auditoria(fecha_hora);
 
 -- ==============================================================================
 -- TRIGGERS PARA AUTOMATIZACIÓN Y AUDITORÍA (RNF-11)
@@ -271,6 +310,78 @@ FOR EACH ROW
 BEGIN
   INSERT INTO auditoria (id_usuario, accion, detalles)
   VALUES (NEW.id_usuario, 'INCIDENTE_REPORTADO', CONCAT('Tipo: ', NEW.tipo_incidente, ' en ', NEW.ubicacion));
+END;
+//
+
+CREATE TRIGGER trg_auditoria_usuario_modificado
+AFTER UPDATE ON usuarios
+FOR EACH ROW
+BEGIN
+  IF NOT (OLD.id_rol <=> NEW.id_rol) OR NOT (OLD.estado <=> NEW.estado) THEN
+    INSERT INTO auditoria (id_usuario, accion, detalles)
+    VALUES (NEW.id_usuario, 'USUARIO_MODIFICADO',
+            CONCAT('Usuario ', NEW.correo, ': rol ', OLD.id_rol, '->', NEW.id_rol, ', estado ', OLD.estado, '->', NEW.estado));
+  END IF;
+END;
+//
+
+CREATE TRIGGER trg_auditoria_usuario_eliminado
+AFTER DELETE ON usuarios
+FOR EACH ROW
+BEGIN
+  INSERT INTO auditoria (id_usuario, accion, detalles)
+  VALUES (NULL, 'USUARIO_ELIMINADO', CONCAT('Usuario eliminado: ', OLD.correo));
+END;
+//
+
+CREATE TRIGGER trg_auditoria_incidente_moderado
+AFTER UPDATE ON incidentes
+FOR EACH ROW
+BEGIN
+  IF NOT (OLD.estado <=> NEW.estado) THEN
+    INSERT INTO auditoria (id_usuario, accion, detalles)
+    VALUES (NEW.id_moderador, 'INCIDENTE_MODERADO',
+            CONCAT('Incidente ', NEW.id_incidente, ': ', OLD.estado, '->', NEW.estado));
+  END IF;
+END;
+//
+
+CREATE TRIGGER trg_auditoria_incidente_eliminado
+AFTER DELETE ON incidentes
+FOR EACH ROW
+BEGIN
+  INSERT INTO auditoria (id_usuario, accion, detalles)
+  VALUES (NULL, 'INCIDENTE_ELIMINADO', CONCAT('Incidente ', OLD.id_incidente, ' (', OLD.tipo_incidente, ')'));
+END;
+//
+
+CREATE TRIGGER trg_auditoria_zona_actualizada
+AFTER UPDATE ON zonas_riesgo
+FOR EACH ROW
+BEGIN
+  IF NOT (OLD.nivel_riesgo <=> NEW.nivel_riesgo) THEN
+    INSERT INTO auditoria (id_usuario, accion, detalles)
+    VALUES (NULL, 'ZONA_ACTUALIZADA',
+            CONCAT('Zona ', NEW.nombre_zona, ': ', OLD.nivel_riesgo, '->', NEW.nivel_riesgo));
+  END IF;
+END;
+//
+
+CREATE TRIGGER trg_auditoria_ubicacion_compartida
+AFTER INSERT ON ubicaciones_compartidas
+FOR EACH ROW
+BEGIN
+  INSERT INTO auditoria (id_usuario, accion, detalles)
+  VALUES (NEW.id_usuario, 'UBICACION_COMPARTIDA', CONCAT('Contacto ', NEW.id_contacto));
+END;
+//
+
+CREATE TRIGGER trg_auditoria_config_modificada
+AFTER UPDATE ON configuracion
+FOR EACH ROW
+BEGIN
+  INSERT INTO auditoria (id_usuario, accion, detalles)
+  VALUES (NULL, 'CONFIGURACION_MODIFICADA', CONCAT(NEW.clave, ': ', OLD.valor, '->', NEW.valor));
 END;
 //
 
@@ -296,19 +407,19 @@ INSERT INTO usuarios (id_usuario, nombre, correo, contrasena, telefono, estado, 
 (5, 'Samuel Pérez', 'samuel@ejemplo.com', '$2b$10$.foF8dYANk4LnshgCDQCEebZYFCLRHuJHwJu9rWtnRpvv4Ys0hAKK', '3033333333', 'activo', 3);
 
 -- 3. Zonas de Riesgo en Medellín
-INSERT INTO zonas_riesgo (id_zona, nombre_zona, nivel_riesgo, latitud, longitud, radio_metros, descripcion) VALUES
-(1, 'Sector Parque de las Luces / San Antonio', 'Alto', 6.24530000, -75.56840000, 600, 'Sector de alta afluencia peatonal y comercial en Medellín. Frecuentes reportes de cosquilleo y hurtos a transeúnte.'),
-(2, 'Sector Prado Centro Norte', 'Medio', 6.25700000, -75.56500000, 450, 'Zona residencial patrimonial con calles solitarias en las noches. Riesgo moderado de hurtos y escaso alumbrado.'),
-(3, 'Alrededores Universidad de Antioquia (Noche)', 'Alto', 6.26290000, -75.56840000, 500, 'Entorno universitario con baja iluminación nocturna y reporte constante de intimidación a peatones y estudiantes.'),
-(4, 'El Poblado - Zona Rosa (Frecuencia de Cosquilleo)', 'Medio', 6.20890000, -75.56780000, 400, 'Zona rosa y gastronómica. Se sugiere precaución en horarios nocturnos debido a modalidades de cosquilleo.'),
-(5, 'Terminal del Norte', 'Medio', 6.27090000, -75.56580000, 250, 'Zona de transporte masivo con paraderos concurridos. Precaución al abordar transporte público tarde en la noche.'),
-(6, 'Parque de Laureles', 'Bajo', 6.24640000, -75.58980000, 150, 'Zona residencial y comercial segura con buena iluminación, cámaras de seguridad y patrullaje policial constante.');
+INSERT INTO zonas_riesgo (id_zona, nombre_zona, nivel_riesgo, nivel_base, latitud, longitud, radio_metros, descripcion) VALUES
+(1, 'Sector Parque de las Luces / San Antonio', 'Alto', 'Alto', 6.24530000, -75.56840000, 600, 'Sector de alta afluencia peatonal y comercial en Medellín. Frecuentes reportes de cosquilleo y hurtos a transeúnte.'),
+(2, 'Sector Prado Centro Norte', 'Medio', 'Medio', 6.25700000, -75.56500000, 450, 'Zona residencial patrimonial con calles solitarias en las noches. Riesgo moderado de hurtos y escaso alumbrado.'),
+(3, 'Alrededores Universidad de Antioquia (Noche)', 'Alto', 'Alto', 6.26290000, -75.56840000, 500, 'Entorno universitario con baja iluminación nocturna y reporte constante de intimidación a peatones y estudiantes.'),
+(4, 'El Poblado - Zona Rosa (Frecuencia de Cosquilleo)', 'Medio', 'Medio', 6.20890000, -75.56780000, 400, 'Zona rosa y gastronómica. Se sugiere precaución en horarios nocturnos debido a modalidades de cosquilleo.'),
+(5, 'Terminal del Norte', 'Medio', 'Medio', 6.27090000, -75.56580000, 250, 'Zona de transporte masivo con paraderos concurridos. Precaución al abordar transporte público tarde en la noche.'),
+(6, 'Parque de Laureles', 'Bajo', 'Bajo', 6.24640000, -75.58980000, 150, 'Zona residencial y comercial segura con buena iluminación, cámaras de seguridad y patrullaje policial constante.');
 
 -- 4. Incidentes Reportados
-INSERT INTO incidentes (id_incidente, id_usuario, titulo, reportado_por, tipo_incidente, descripcion, latitud, longitud, ubicacion, estado) VALUES
-(1, 3, 'Hurtos de Celulares (Cosquilleo)', 'Jean Crespo', 'Hurto', 'Robo de teléfono celular a transeúnte mientras esperaba transporte público.', 6.24530000, -75.56840000, 'Parque Berrio / Calle 50', 'aprobado'),
-(2, 4, 'Robo a Mano Armada', 'Analista Seguridad', 'Hurto', 'Sujeto en motocicleta despojó de pertenencias a peatón.', 6.26290000, -75.56840000, 'Calle 67 con Cra 53 - UdeA', 'aprobado'),
-(3, 3, 'Acoso Callejero', 'Jean Crespo', 'Sospechoso', 'Reporte de intimidación verbal a grupo de personas en la noche.', 6.20890000, -75.56780000, 'Parque Lleras - El Poblado', 'aprobado');
+INSERT INTO incidentes (id_incidente, id_usuario, titulo, tipo_incidente, descripcion, latitud, longitud, ubicacion, estado) VALUES
+(1, 3, 'Hurtos de Celulares (Cosquilleo)', 'Hurto', 'Robo de teléfono celular a transeúnte mientras esperaba transporte público.', 6.24530000, -75.56840000, 'Parque Berrio / Calle 50', 'aprobado'),
+(2, 4, 'Robo a Mano Armada', 'Hurto', 'Sujeto en motocicleta despojó de pertenencias a peatón.', 6.26290000, -75.56840000, 'Calle 67 con Cra 53 - UdeA', 'aprobado'),
+(3, 3, 'Acoso Callejero', 'Sospechoso', 'Reporte de intimidación verbal a grupo de personas en la noche.', 6.20890000, -75.56780000, 'Parque Lleras - El Poblado', 'aprobado');
 
 -- 5. Publicación de Reportes Validados
 INSERT INTO reportes (id_reporte, id_incidente, estado) VALUES
@@ -336,6 +447,15 @@ INSERT INTO moderacion_reportes (id_moderacion, id_incidente, id_moderador, esta
 -- 9. Estadísticas Semilla
 INSERT INTO estadisticas (id_estadistica, tipo_reporte, resultado) VALUES
 (1, 'Consolidado Mensual de Incidentes', '{"mes": "Julio 2026", "total_incidentes": 3, "tipo_mas_frecuente": "Hurtos de Celulares", "zona_mayor_riesgo": "Parque de las Luces"}');
+
+
+-- 10. Configuración del sistema
+INSERT INTO configuracion (clave, valor, descripcion) VALUES
+('incidente_vigencia_dias', '90', 'Días que un incidente aprobado influye en el riesgo; luego se considera vencido (RN-07)'),
+('alerta_radio_metros', '300', 'Distancia a una zona de riesgo alto a la que se emite la alerta preventiva'),
+('recalculo_zonas_minutos', '60', 'Cada cuántos minutos se recalcula el nivel de riesgo de las zonas (RF-07)'),
+('umbral_zona_alto', '3', 'Incidentes vigentes dentro de la zona para elevarla a riesgo Alto'),
+('umbral_zona_medio', '1', 'Incidentes vigentes dentro de la zona para elevarla a riesgo Medio');
 
 -- ==============================================================================
 -- FIN DEL SCRIPT SQL

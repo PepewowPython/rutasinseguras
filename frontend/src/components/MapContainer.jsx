@@ -20,7 +20,8 @@ export default function MapContainer({
   routeData, 
   reportMode, 
   onMapClick, 
-  tempMarkerCoords 
+  tempMarkerCoords,
+  userLocation
 }) {
   const mapRef = useRef(null);
   const leafletMapInstance = useRef(null);
@@ -30,6 +31,8 @@ export default function MapContainer({
   const incidentsGroup = useRef(null);
   const routeGroup = useRef(null);
   const tempMarkerGroup = useRef(null);
+  const userMarker = useRef(null);
+  const centered = useRef(false);
 
   // Initialize Map
   useEffect(() => {
@@ -77,6 +80,25 @@ export default function MapContainer({
       map.off('click', handleMapClick);
     };
   }, [onMapClick]);
+
+  // Ubicación actual del usuario en tiempo real (RF-03)
+  useEffect(() => {
+    const map = leafletMapInstance.current;
+    if (!map) return;
+    if (!userLocation) {
+      if (userMarker.current) { userMarker.current.remove(); userMarker.current = null; }
+      centered.current = false;
+      return;
+    }
+    const ll = [userLocation.latitude, userLocation.longitude];
+    if (!userMarker.current) {
+      userMarker.current = L.circleMarker(ll, { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#072F71', fillOpacity: 1 })
+        .bindTooltip('Tu ubicación actual').addTo(map);
+    } else {
+      userMarker.current.setLatLng(ll);
+    }
+    if (!centered.current) { map.setView(ll, 15); centered.current = true; }
+  }, [userLocation]);
 
   // Update Zones layer
   useEffect(() => {

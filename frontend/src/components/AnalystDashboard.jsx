@@ -21,7 +21,7 @@ export default function AnalystDashboard() {
     try {
       const [metricsRes, incRes, zonesRes] = await Promise.all([
         axios.get(`${getApiUrl()}/api/analytics/metrics`),
-        axios.get(`${getApiUrl()}/api/incidents?all=true`),
+        axios.get(`${getApiUrl()}/api/incidents`),
         axios.get(`${getApiUrl()}/api/zones`)
       ]);
       setMetrics(metricsRes.data);
@@ -34,32 +34,22 @@ export default function AnalystDashboard() {
     }
   };
 
-  const handleExportCSV = () => {
-    if (incidents.length === 0) return;
-    const headers = ["ID", "Titulo", "Tipo", "Latitud", "Longitud", "Ubicacion", "Estado", "Fecha"];
-    const rows = incidents.map(i => [
-      i.id,
-      `"${i.title?.replace(/"/g, '""')}"`,
-      i.type,
-      i.latitude,
-      i.longitude,
-      `"${i.ubicacion?.replace(/"/g, '""')}"`,
-      i.status || 'aprobado',
-      i.date
-    ]);
-
-    const csvContent = "data:text/csv;charset=utf-8," 
-      + [headers.join(","), ...rows.map(e => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `informe_seguridad_rutasinseguras_${new Date().toISOString().slice(0,10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setExportNotice('✅ Reporte CSV descargado exitosamente');
+  // RF-16: el informe lo genera el servidor solo con incidentes validados y queda registrado en estadísticas
+  const handleExportCSV = async () => {
+    try {
+      const res = await axios.get(`${getApiUrl()}/api/analytics/export`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `informe_seguridad_rutasinseguras_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setExportNotice('✅ Informe CSV descargado');
+    } catch {
+      setExportNotice('No se pudo generar el informe');
+    }
     setTimeout(() => setExportNotice(''), 3000);
   };
 
@@ -80,7 +70,7 @@ export default function AnalystDashboard() {
           onClick={handleExportCSV} 
           className="btn-custom btn-custom-ghost text-white border-white btn-custom-sm d-flex align-items-center gap-2"
         >
-          <Download size={16} /> Exportar Informe CSV / Excel
+          <Download size={16} aria-hidden="true" /> Exportar informe CSV
         </button>
       </div>
 

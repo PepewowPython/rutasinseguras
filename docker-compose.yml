@@ -1,48 +1,84 @@
-# Rutas Inseguras: aplicación (Express + React compilado) + MariaDB
-# Uso:  cp .env.docker.example .env   (y cambia JWT_SECRET)  ->  docker compose up -d --build
+# Rutas Inseguras: aplicación (Express + React compilado) + MySQL 8 + proxy HTTPS (Caddy)
+# Uso:  cp .env.docker.example .env   (y cambia las claves)  ->  docker compose up -d --build
+#   HTTPS:  https://localhost:8443   (certificado de CA interna: el navegador pedirá confiar en él)
+#   HTTP :  http://localhost:5000    (acceso directo a la app, solo para desarrollo y pruebas)
 services:
-  mariadb:
-    image: mariadb:11
+  db:
+    image: mysql:8.4
     restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?define DB_ROOT_PASSWORD en .env}
-      MARIADB_DATABASE: ${DB_NAME:-rutas_inseguras_db}
-      MARIADB_USER: ${DB_USER:-rutas_user}
-      MARIADB_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD en .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?define DB_ROOT_PASSWORD en .env}
+      MYSQL_DATABASE: ${DB_NAME:-rutas_inseguras_db}
+      MYSQL_USER: ${DB_USER:-rutas_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD en .env}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     volumes:
       - db_data:/var/lib/mysql
       # El script crea el esquema y los datos semilla solo la primera vez (volumen vacío)
       - ./database/rutas_inseguras_mariadb.sql:/docker-entrypoint-initdb.d/01-rutas_inseguras.sql:ro
     ports:
-      # Solo accesible desde esta máquina (para clientes como DBeaver o HeidiSQL)
+      # Solo accesible desde esta máquina (para clientes como DBeaver o MySQL Workbench)
       - "127.0.0.1:3307:3306"
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 30s
 
   app:
     build: .
     restart: unless-stopped
     depends_on:
-      mariadb:
+      db:
         condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: 5000
       JWT_SECRET: ${JWT_SECRET:?define JWT_SECRET en .env (mínimo 32 caracteres)}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5000}
-      DB_HOST: mariadb
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5000,https://localhost:8443}
+      TRUST_PROXY: "true"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-rutas_inseguras_db}
       DB_USER: ${DB_USER:-rutas_user}
       DB_PASSWORD: ${DB_PASSWORD}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-Rutas Inseguras <no-reply@rutasinseguras.local>}
+      # REDIS_URL: redis://redis:6379   # Fase 2: caché (ver servicio comentado abajo)
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      PUBLIC_PORT_SUFFIX: ${PUBLIC_PORT_SUFFIX-:8443}
     volumes:
-      # incidentes, zonas y demás módulos aún usan db.json; se persiste en el host
-      - ./backend/db.json:/app/backend/db.json
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    ports:
+      - "8080:80"
+      - "8443:443"
+    healthcheck:
+      test: ["CMD", "caddy", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Fase 2 (RNF-14): capa de caché. Para activarla, descomenta este servicio y REDIS_URL en "app";
+  # el acceso a datos está centralizado en backend/store.js, por lo que la caché se añade ahí
+  # sin tocar los endpoints.
+  # redis:
+  #   image: redis:7-alpine
+  #   restart: unless-stopped
+  #   command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
 
 volumes:
   db_data:
+  caddy_data:

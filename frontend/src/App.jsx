@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import axios from 'axios';
 import { getApiUrl } from './config/apiConfig';
 import { AUTH_LOGOUT_EVENT } from './config/axiosSetup';
+import { useGeolocation } from './hooks/useGeolocation';
+import Toasts from './components/Toasts';
+import SharedLocation from './pages/SharedLocation';
 
 // Import components
 import SplashScreen from './components/SplashScreen';
@@ -50,6 +53,21 @@ export default function App() {
   const [reportMode, setReportMode] = useState(false);
   const [tempMarkerCoords, setTempMarkerCoords] = useState(null);
   const [sidebarTab, setSidebarTab] = useState('rutas');
+  const [nearbyOnly, setNearbyOnly] = useState(false);
+  const [toasts, setToasts] = useState([]);
+  const [resetToken] = useState(() => new URLSearchParams(window.location.search).get('reset'));
+
+  const toast = useCallback((text, kind = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts(prev => [...prev, { id, text, kind }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 9000);
+  }, []);
+  const closeToast = (id) => setToasts(prev => prev.filter(t => t.id !== id));
+
+  // Ubicación en tiempo real, con autorización expresa, y alertas por geocerca (RF-03 / RF-10)
+  const geo = useGeolocation({ user, zones, incidents, toast });
+  const userPos = useRef(null);
+  userPos.current = geo.userLocation;
 
   // Load user and map data on mount
   useEffect(() => {
@@ -84,11 +102,14 @@ export default function App() {
     return () => window.removeEventListener(AUTH_LOGOUT_EVENT, onForcedLogout);
   }, []);
 
-  const fetchMapData = async () => {
+  // RF-09: con "solo cercanos" el servidor devuelve los incidentes aprobados a menos de 2 km de la posición actual
+  const fetchMapData = async (nearby = nearbyOnly) => {
     try {
       const apiUrl = getApiUrl();
+      const pos = userPos.current;
+      const params = nearby && pos ? { lat: pos.latitude, lng: pos.longitude, radius: 2000 } : undefined;
       const [incidentsRes, zonesRes] = await Promise.all([
-        axios.get(`${apiUrl}/api/incidents`),
+        axios.get(`${apiUrl}/api/incidents`, { params }),
         axios.get(`${apiUrl}/api/zones`)
       ]);
       setIncidents(incidentsRes.data);
@@ -96,6 +117,12 @@ export default function App() {
     } catch (error) {
       console.error('Error fetching incidents/zones maps data:', error);
     }
+  };
+
+  const toggleNearby = (value) => { setNearbyOnly(value); fetchMapData(value); };
+  const handleProfileUpdated = (updated) => {
+    setUser(updated);
+    localStorage.setItem('user', JSON.stringify(updated));
   };
 
   // Auth Handlers
@@ -190,6 +217,8 @@ export default function App() {
       <Router>
       {/* Visual Identity Splash Screen */}
       <SplashScreen />
+      <a href="#contenido" className="skip-link">Saltar al contenido</a>
+      <Toasts items={toasts} onClose={closeToast} />
 
       {/* Persistent top navbar */}
       <Navbar 
@@ -201,12 +230,17 @@ export default function App() {
         onSwitchDemoRole={import.meta.env.DEV ? handleSwitchDemoRole : undefined}
       />
 
+      <main id="contenido">
       <Routes>
+        {/* Contacto autorizado: ubicación compartida en tiempo real (RF-13) */}
+        <Route path="/compartido/:token" element={<SharedLocation />} />
+
         {/* Main interactive map view (Citizen) */}
         <Route 
           path="/" 
           element={
             <div className="app-container">
+              <h1 className="visually-hidden">Rutas Inseguras: mapa de rutas seguras en Medellín</h1>
               <SidebarPanel
                 user={user}
                 onLoginSuccess={handleLoginSuccess}
@@ -218,6 +252,12 @@ export default function App() {
                 onCenterMap={handleCenterMapOnCoords}
                 activeTab={sidebarTab}
                 setActiveTab={setSidebarTab}
+                geo={geo}
+                toast={toast}
+                nearbyOnly={nearbyOnly}
+                onToggleNearby={toggleNearby}
+                onProfileUpdated={handleProfileUpdated}
+                resetToken={resetToken}
               />
               
               <MapContainer
@@ -227,6 +267,7 @@ export default function App() {
                 reportMode={reportMode}
                 onMapClick={handleMapClick}
                 tempMarkerCoords={tempMarkerCoords}
+                userLocation={geo.userLocation}
               />
 
               {tempMarkerCoords && reportMode && (
@@ -265,6 +306,7 @@ export default function App() {
         {/* Incident Search Results */}
         <Route path="/search-incidents" element={<SearchResults incidents={incidents} searchType="incidents" />} />
       </Routes>
+      </main>
         <LanguageFooter />
       </Router>
     </LanguageProvider>

@@ -19,7 +19,7 @@ El proyecto está estructurado en una arquitectura cliente-servidor desacoplada:
 - **Backend**: Node.js, Express, BcryptJS (Cifrado de contraseñas), JSON Web Token (JWT para autenticación) y CORS.
 - **Base de Datos**: 
   - **Entorno de desarrollo/demo**: Backend con almacenamiento en `backend/db.json`.
-  - **Entorno relacional de producción**: MariaDB 10.4+ / MySQL 8.0+ en 3FN (`database/rutas_inseguras_mariadb.sql`).
+  - **Entorno relacional de producción**: MySQL 8 (compatible con MariaDB 10.4+) en 3FN (`database/rutas_inseguras_mariadb.sql`).
 
 ---
 
@@ -162,7 +162,7 @@ Las rutas protegidas exigen el encabezado `Authorization: Bearer <token>`. El ro
 | `GET` | `/api/analytics/metrics` | Analista | Métricas consolidadas |
 | `POST` | `/api/dev/test-user` | Solo desarrollo | Crea un usuario de prueba (deshabilitado en producción) |
 
-> ℹ️ Con MariaDB configurada, el login y el registro usan MariaDB; el resto de módulos (incidentes, moderación, administración, contactos) todavía usan `db.json`.
+> ℹ️ Con MySQL configurado, todos los módulos usan la base de datos. Sin ella, el backend usa `db.json` en modo demostración.
 
 ---
 
@@ -170,9 +170,9 @@ Las rutas protegidas exigen el encabezado `Authorization: Bearer <token>`. El ro
 
 ```bash
 cp .env.docker.example .env   # y define JWT_SECRET
-docker compose up -d --build   # app en http://localhost:5000 + MariaDB
+docker compose up -d --build   # app + MySQL 8.4 + proxy HTTPS en https://localhost:8443
 ```
-Credenciales de MariaDB, usuarios de prueba y detalles en [`documentacion/DOCKER.md`](documentacion/DOCKER.md).
+Credenciales de MySQL, usuarios de prueba y detalles en [`documentacion/DOCKER.md`](documentacion/DOCKER.md).
 
 ---
 

@@ -3,6 +3,7 @@ import { Shield, Users, UserCheck, UserX, Trash2, Edit, Plus, Search, ArrowLeft,
 import axios from 'axios';
 import { getApiUrl } from '../config/apiConfig';
 import { Link } from 'react-router-dom';
+import AdminSystemPanel from './AdminSystemPanel';
 
 export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
@@ -356,6 +357,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
+      <AdminSystemPanel />
     </div>
   );
 }

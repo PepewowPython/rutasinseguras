@@ -1,6 +1,6 @@
 # 🧪 Pruebas de funcionamiento
 
-**Fecha:** 14/12/2026 · **Entorno:** Docker Compose (app Node 22 + MariaDB 11) · **Versión probada:** commit `549795c` + corrección del login (§4) + las 8 correcciones de la sección 5.
+**Fecha:** 14/12/2026 · **Entorno:** Docker Compose (app Node 22 + MySQL 8.4 + proxy Caddy HTTPS) · **Versión probada:** commit `549795c` + corrección del login (§4) + las 8 correcciones de la sección 5.
 
 ## 1. Resumen
 | Tipo de prueba | Casos | Resultado |
@@ -21,11 +21,12 @@ TEST_PASSWORD='...' node pruebas/pruebas_api.mjs http://localhost:5000 --rate-li
 La contraseña de los usuarios semilla está en `documentacion/CREDENCIALES_LOCALES.md` (archivo local, no versionado).
 La prueba crea usuarios `prueba_xxxx@test.local`; para borrarlos:
 ```bash
-docker compose exec mariadb mariadb -u rutas_user -p rutas_inseguras_db \
+docker compose exec db mysql -u rutas_user -p rutas_inseguras_db \
   -e "DELETE FROM usuarios WHERE correo LIKE 'prueba\_%@test.local';"
 ```
-Los incidentes de prueba se guardan ahora en MariaDB (la prueba los crea y los elimina). Si una ejecución se interrumpe, bórralos con `DELETE FROM incidentes WHERE reportado_por LIKE 'Prueba%';`.
-Bases de datos creadas con la versión anterior del esquema: aplica antes `database/migracion_001_modulos.sql`.
+Los incidentes de prueba se guardan en MySQL (la prueba los crea y los elimina). Si una ejecución se interrumpe, bórralos con `DELETE FROM incidentes WHERE tipo_incidente LIKE 'ZZ-%' OR titulo LIKE 'Prueba%';`.
+Base creada con una versión anterior del esquema (MariaDB): `docker compose down -v` y volver a levantar (ver `DOCKER.md`).
+Si tras varias ejecuciones seguidas el registro responde 429, limpia el límite: `DELETE FROM intentos_acceso;`.
 
 ## 3. Pruebas de API (automatizadas): detalle
 
@@ -170,3 +171,21 @@ Bases de datos creadas con la versión anterior del esquema: aplica antes `datab
 | 8 | `npm audit`: 8 vulnerabilidades altas (frontend) | `npm audit fix` en frontend y backend → **0 vulnerabilidades** en ambos |
 
 Además: `README.md` ya no publica una contraseña de ejemplo, el mensaje de error de `/api/routes` no expone detalles internos y el grafo de conocimiento (`graphify-out/`) se regeneró.
+
+
+## 6. Cumplimiento de la matriz de requerimientos (ronda 3)
+Se construyó `pruebas/checker_matriz.mjs`, que descompone cada requisito (16 RF con sus RN/RI y 16 RNF) en
+comprobaciones atómicas sobre el código, el esquema SQL y la API en ejecución. Resultado inicial: **RF 2 cumplen / 14 parciales, RNF 6 / 10 (120/188 comprobaciones)**.
+
+Tras corregir todos los incumplimientos: **RF 16/16 y RNF 16/16 cumplen — 220/220 comprobaciones** (informe en `VERIFICACION_MATRIZ.md`).
+
+Cambios principales:
+- **Backend modular** (`lib/`, `routes/`, `store.js`, `jobs.js`; ningún archivo > 600 líneas; los endpoints no consultan la BD directamente → listo para Redis).
+- **MySQL 8.4** (RNF-05), **HTTPS** con Caddy + HSTS + cookie `Secure` por defecto + redirección (RNF-06), límite de intentos en BD (stateless), `/api/health`.
+- **Riesgo con horario**, solo incidentes aprobados y vigentes; **zonas recalculadas** periódicamente con historial (RF-07); recomendación priorizando seguridad; geocodificación real (Google/Nominatim) con área de cobertura.
+- **Nuevas funciones:** recuperación de contraseña, edición de perfil, ubicación en tiempo real con consentimiento, alertas por geocerca y preferencias, ubicación compartida por enlace secreto con SSE y cancelación, incidentes cercanos, historial de rutas, roles/configuración/auditoría de administrador, exportación CSV.
+- **Accesibilidad:** verde accesible `#3D6B41` para texto/botones (el Sea Green `#518555` del Manual da 4.3:1 con texto blanco; se conserva para rellenos y zonas), placeholder `#6B7280`, landmarks, enlace «saltar al contenido», etiquetas asociadas, 4 puntos de corte responsive.
+
+Ejecución final: API **76/76**, checker **220/220**.
+
+Notas honestas: la disponibilidad del 99 % (RNF-07) se cubre con healthcheck, reinicio automático y `/api/health`, pero solo se puede medir con monitoreo en producción; la auditoría WCAG manual con lector de pantalla no está incluida.

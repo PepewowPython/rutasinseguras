@@ -3,6 +3,13 @@ import { Navigation, AlertTriangle, ShieldAlert, Heart, Plus, Trash2, User, KeyR
 import axios from 'axios';
 import { getApiUrl } from '../config/apiConfig';
 import { useLanguage } from '../context/LanguageContext';
+import GeoControl from './GeoControl';
+import ForgotPassword from './ForgotPassword';
+import ProfileEditor from './ProfileEditor';
+import AlertSettings from './AlertSettings';
+import ShareLocation from './ShareLocation';
+import RouteHistory from './RouteHistory';
+import { haversine } from '../utils/geo';
 
 export default function SidebarPanel({
   user,
@@ -14,7 +21,13 @@ export default function SidebarPanel({
   routeData,
   onCenterMap,
   activeTab,
-  setActiveTab
+  setActiveTab,
+  geo,
+  toast,
+  nearbyOnly,
+  onToggleNearby,
+  onProfileUpdated,
+  resetToken
 }) {
   // Routing form state
   const [origin, setOrigin] = useState('');
@@ -28,6 +41,7 @@ export default function SidebarPanel({
   const [authName, setAuthName] = useState('');
   const [authPhone, setAuthPhone] = useState('');
   const [authError, setAuthError] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(!!resetToken);
 
   // Contact state
   const [newContactName, setNewContactName] = useState('');
@@ -141,7 +155,8 @@ export default function SidebarPanel({
         {/* ==================== TAB 1: RUTAS SEGURAS ==================== */}
         {activeTab === 'rutas' && (
           <div>
-            <h5 className="mb-3">{t.safeRoute}</h5>
+            <GeoControl geo={geo} />
+            <h2 className="h5 mb-3">{t.safeRoute}</h2>
             <form onSubmit={handleRouteSubmit} className="mb-4">
               <div className="form-group-custom">
                 <label className="form-label-custom">{t.origin}</label>
@@ -291,8 +306,15 @@ export default function SidebarPanel({
         {activeTab === 'incidentes' && (
           <div>
             <div className="d-flex justify-content-between align-items-center mb-3">
-              <h5 className="m-0">Últimos Reportes</h5>
+              <h2 className="h5 m-0">Últimos Reportes</h2>
               <span className="badge bg-navy-primary text-white">{incidents.length} total</span>
+            </div>
+            <div className="form-check form-switch mb-3">
+              <input className="form-check-input" type="checkbox" role="switch" id="solo-cercanos" checked={nearbyOnly}
+                disabled={!geo.userLocation} onChange={(e) => onToggleNearby(e.target.checked)} />
+              <label className="form-check-label small" htmlFor="solo-cercanos">
+                Solo incidentes cercanos (2 km){!geo.userLocation && ' — activa tu ubicación en la pestaña Rutas'}
+              </label>
             </div>
             
             {incidents.length === 0 ? (
@@ -325,7 +347,10 @@ export default function SidebarPanel({
                         <span className="d-flex align-items-center gap-1">
                           <MapPin size={10} /> Medellín
                         </span>
-                        <span>Por: {inc.reportedBy}</span>
+                        <span>
+                          {geo.userLocation && `A ${(haversine(geo.userLocation.latitude, geo.userLocation.longitude, inc.latitude, inc.longitude) / 1000).toFixed(1)} km · `}
+                          Por: {inc.reportedBy}
+                        </span>
                       </div>
                     </div>
                   );
@@ -338,7 +363,9 @@ export default function SidebarPanel({
         {/* ==================== TAB 3: MI CUENTA / ACCESO ==================== */}
         {activeTab === 'cuenta' && (
           <div>
-            {!user ? (
+            {!user && forgotOpen ? (
+              <ForgotPassword resetToken={resetToken} onDone={() => setForgotOpen(false)} />
+            ) : !user ? (
               // Login / Register Form
               <div className="bg-white p-3 rounded shadow-sm">
                 <h5 className="mb-3 text-center">{isRegistering ? 'Crear Cuenta' : 'Iniciar Sesión'}</h5>
@@ -460,6 +487,11 @@ export default function SidebarPanel({
                   </button>
                 </form>
 
+                {!isRegistering && (
+                  <button type="button" className="btn btn-link btn-sm w-100 mt-2" onClick={() => setForgotOpen(true)}>
+                    ¿Olvidaste tu contraseña?
+                  </button>
+                )}
                 <hr />
                 <p className="text-center small text-muted m-0">
                   {isRegistering ? '¿Ya tienes una cuenta?' : '¿No tienes cuenta todavía?'}
@@ -490,6 +522,7 @@ export default function SidebarPanel({
                   </div>
                   {user.phone && <p className="small text-muted m-0">📞 Teléfono: {user.phone}</p>}
                   
+                  <ProfileEditor user={user} onUpdated={onProfileUpdated} />
                   <button 
                     onClick={onLogout} 
                     className="btn-custom btn-custom-secondary btn-custom-sm w-100 mt-3"
@@ -558,6 +591,10 @@ export default function SidebarPanel({
                     </button>
                   </form>
                 </div>
+
+                <ShareLocation contacts={user.contacts} geo={geo} toast={toast} />
+                <AlertSettings />
+                <RouteHistory onRepeat={(o, d) => { setOrigin(o); setDestination(d); onCalculateRoute(o, d); setActiveTab('rutas'); }} />
               </div>
             )}
           </div>

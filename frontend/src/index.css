@@ -4,7 +4,8 @@
   /* Colors */
   --navy-primary: #072F71;
   --maroon-danger: #840505;
-  --green-success: #518555;
+  --green-success: #518555;      /* Sea Green del Manual: rellenos, zonas y decoración */
+  --green-accessible: #3D6B41;   /* Sea Green oscurecido (6.2:1 sobre blanco): texto, bordes y botones con texto blanco (WCAG 1.4.3) */
   --sun-warning: #F0C862;
   --purple-info: #560B5A;
   
@@ -14,7 +15,7 @@
   --text-muted: #6B7280;
   --border-light: #E5E7EB;
   --border-input: #D1D5DB;
-  --placeholder: #9CA3AF;
+  --placeholder: #6B7280;
   --shadow-card: 0 1px 3px rgba(0,0,0,0.10), 0 1px 2px rgba(0,0,0,0.06);
   --shadow-card-hover: 0 4px 12px rgba(0,0,0,0.15);
   
@@ -91,7 +92,7 @@ h1, h2 { letter-spacing: -0.02em; }
 h1 { font-size: 2rem; font-weight: 700; }
 h2 { font-size: 1.5rem; font-weight: 600; }
 h3 { font-size: 1.125rem; font-weight: 500; color: var(--maroon-danger); }
-h4 { font-size: 1rem; font-weight: 500; color: var(--green-success); }
+h4 { font-size: 1rem; font-weight: 500; color: var(--green-accessible); }
 
 p { max-width: 75ch; }
 small, .caption { font-size: 0.75rem; font-weight: 300; color: var(--text-muted); }
@@ -319,9 +320,17 @@ small, .caption { font-size: 0.75rem; font-weight: 300; color: var(--text-muted)
 
 .btn-custom-ghost {
   background-color: transparent;
-  color: var(--green-success);
-  border: 1px solid var(--green-success);
+  color: var(--green-accessible);
+  border: 1px solid var(--green-accessible);
 }
+
+/* Variante sobre fondo claro con la identidad navy */
+.btn-custom-ghost-dark {
+  background-color: transparent;
+  color: var(--navy-primary);
+  border: 1px solid var(--navy-primary);
+}
+.btn-custom-ghost-dark:hover { background-color: rgba(7, 47, 113, 0.08); }
 
 /* Sobre el navbar azul oscuro el verde queda con ~3:1; usar blanco (>= 12:1) */
 .navbar-custom .btn-custom-ghost {
@@ -516,7 +525,7 @@ small, .caption { font-size: 0.75rem; font-weight: 300; color: var(--text-muted)
 
 .badge-alto { background-color: rgba(132, 5, 5, 0.1); color: var(--maroon-danger); }
 .badge-medio { background-color: rgba(240, 200, 98, 0.25); color: #7A5C00; } /* Tuscan Sun oscurecido: contraste AA sobre fondo claro */
-.badge-bajo { background-color: rgba(81, 133, 85, 0.1); color: var(--green-success); }
+.badge-bajo { background-color: rgba(81, 133, 85, 0.1); color: var(--green-accessible); }
 
 /* ==========================================================================
    MercadoLibre Challenge Views (Styled in Rutas Inseguras)
@@ -587,7 +596,7 @@ small, .caption { font-size: 0.75rem; font-weight: 300; color: var(--text-muted)
 }
 
 .ml-shipping-badge {
-  color: var(--green-success);
+  color: var(--green-accessible);
   display: inline-flex;
   align-items: center;
 }
@@ -794,3 +803,43 @@ small, .caption { font-size: 0.75rem; font-weight: 300; color: var(--text-muted)
   border-bottom: 3px solid var(--navy-primary) !important;
 }
 
+
+
+/* ==========================================================================
+   Accesibilidad y componentes nuevos
+   ========================================================================== */
+.skip-link {
+  position: absolute; left: 8px; top: -60px; z-index: 3000;
+  background: var(--navy-primary); color: #fff; padding: 10px 16px; border-radius: 6px;
+}
+.skip-link:focus { top: 8px; }
+
+.card-custom { background: var(--bg-white); border-radius: 8px; box-shadow: var(--shadow-card); }
+
+.toast-stack { position: fixed; right: 16px; bottom: 56px; z-index: 2500; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.toast-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 8px; background: var(--navy-primary); color: #fff; box-shadow: var(--shadow-card-hover); font-size: 0.875rem; }
+.toast-warning { background: var(--maroon-danger); }
+.toast-success { background: var(--green-accessible); }
+.toast-close { background: transparent; border: 0; color: #fff; padding: 2px; line-height: 0; min-width: 24px; min-height: 24px; }
+
+.shared-map { height: min(70vh, 560px); border-radius: 8px; border: 1px solid var(--border-light); }
+.geo-card { border-left: 4px solid var(--navy-primary); }
+
+/* Tableta (769-1100 px): barra lateral más estrecha */
+@media (min-width: 769px) and (max-width: 1100px) {
+  .sidebar-panel { width: 300px; }
+  .navbar-custom { gap: 12px; }
+}
+
+/* Teléfonos pequeños (hasta 480 px) */
+@media (max-width: 480px) {
+  .sidebar-panel { height: 48%; }
+  .map-container-wrapper { height: 52%; }
+  .toast-stack { right: 8px; left: 8px; max-width: none; }
+  .btn-custom { padding-left: 12px; padding-right: 12px; }
+}
+
+/* Pantallas grandes (1600 px o más) */
+@media (min-width: 1600px) {
+  .sidebar-panel { width: 420px; }
+}

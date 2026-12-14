@@ -1,0 +1,14 @@
+# Proxy inverso con HTTPS (RNF-06). Caddy emite un certificado de una CA interna para
+# desarrollo local ("tls internal"). En un servidor público, sustituye SITE_ADDRESS por tu
+# dominio, deja PUBLIC_PORT_SUFFIX vacío y quita "tls internal": Caddy obtiene un
+# certificado Let's Encrypt automáticamente.
+{$SITE_ADDRESS:localhost} {
+	tls internal
+	encode gzip
+	reverse_proxy app:5000
+}
+
+# Todo el tráfico HTTP se redirige a HTTPS
+http://{$SITE_ADDRESS:localhost} {
+	redir https://{$SITE_ADDRESS:localhost}{$PUBLIC_PORT_SUFFIX:}{uri} permanent
+}
